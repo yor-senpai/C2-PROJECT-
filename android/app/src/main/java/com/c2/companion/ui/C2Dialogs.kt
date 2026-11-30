@@ -73,6 +73,8 @@ import com.c2.companion.model.C2SkillItem
 import com.c2.companion.model.C2TaskRecord
 import com.c2.companion.model.RiskLevel
 import com.c2.companion.notifications.C2NotificationListenerService
+import com.c2.companion.overlay.C2OverlayService
+import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tasks.C2BackgroundWorker
 import com.c2.companion.tasks.C2TaskStore
@@ -110,6 +112,9 @@ fun C2SettingsDialog(
     var restrictedCsv by remember { mutableStateOf(store.getRestrictedUserPackages().joinToString(", ")) }
     var mcpEnabled by remember { mutableStateOf(store.getMcpEnabled()) }
     var mcpHighRisk by remember { mutableStateOf(store.getAllowHeadlessHighRiskMcp()) }
+    var perfMode by remember { mutableStateOf(store.getPerfMode()) }
+    var overlayEnabled by remember { mutableStateOf(store.getOverlayEnabled()) }
+    val perfSnapshot = remember(perfMode) { DevicePerformanceProfile.detect(context, perfMode) }
 
     var verifyStatus by remember { mutableStateOf<String?>(null) }
     var verifying by remember { mutableStateOf(false) }
@@ -289,17 +294,52 @@ fun C2SettingsDialog(
                 }
 
                 HorizontalDivider(color = C2Colors.GlassBorder)
-                Text("Avatar & 2 GB RAM Mode", color = C2Colors.AccentViolet, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Adaptive Performance & Avatar", color = C2Colors.AccentViolet, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(
+                    text = "Device RAM: ${perfSnapshot.availRamMb}MB free / ${perfSnapshot.totalRamMb}MB total · Active Tier: ${perfSnapshot.effectiveTier.name}",
+                    color = C2Colors.TextMuted,
+                    fontSize = 11.sp,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("AUTO", "LOW", "BALANCED", "HIGH").forEach { mode ->
+                        FilterChip(
+                            selected = perfMode == mode,
+                            onClick = { perfMode = mode },
+                            label = { Text(mode, fontSize = 11.sp) },
+                        )
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
                         Text("Video Motion Avatar", color = C2Colors.TextPrimary, fontSize = 13.sp)
-                        Text("Off = ultra-low RAM pose mode; On = animated loop", color = C2Colors.TextMuted, fontSize = 11.sp)
+                        Text("Off = ultra-low RAM pose mode; On = animated loop (disabled in LOW tier)", color = C2Colors.TextMuted, fontSize = 11.sp)
                     }
                     Switch(checked = avatarVideo, onCheckedChange = { avatarVideo = it })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text("Personal Boundary Touch Zones", color = C2Colors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 13.sp)
                     Switch(checked = touchBounds, onCheckedChange = { touchBounds = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Lightweight Floating Pill Overlay", color = C2Colors.TextPrimary, fontSize = 13.sp)
+                        Text("Uses tiny native WindowManager pill (<1 MB RAM)", color = C2Colors.TextMuted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = overlayEnabled,
+                        onCheckedChange = { enabled ->
+                            overlayEnabled = enabled
+                            if (enabled && !Settings.canDrawOverlays(context)) {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
+                                )
+                            } else if (enabled) {
+                                C2OverlayService.show(context)
+                            } else {
+                                C2OverlayService.hide(context)
+                            }
+                        },
+                    )
                 }
 
                 HorizontalDivider(color = C2Colors.GlassBorder)
@@ -379,6 +419,8 @@ fun C2SettingsDialog(
                     store.setRestrictedUserPackages(restrictedCsv)
                     store.setMcpEnabled(mcpEnabled)
                     store.setAllowHeadlessHighRiskMcp(mcpHighRisk)
+                    store.setPerfMode(perfMode)
+                    store.setOverlayEnabled(overlayEnabled)
                     onSaved()
                     onDismiss()
                 },

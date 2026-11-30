@@ -84,6 +84,7 @@ import com.c2.companion.memory.C2MemoryRepository
 import com.c2.companion.model.C2AvatarState
 import com.c2.companion.model.C2ChatMessage
 import com.c2.companion.model.C2PendingConfirmation
+import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.services.C2ForegroundService
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tasks.C2TaskStore
@@ -113,14 +114,24 @@ fun C2App(
     val memoryRepo = remember { C2MemoryRepository(store) }
     val skillRepo = remember { C2SkillRepository(store) }
     val taskStore = remember { C2TaskStore(store) }
-    val llmClient = remember { LlmClient() }
-    val toolRegistry = remember { C2ToolRegistry(context.applicationContext, store, memoryRepo) }
-    val agentLoop = remember { C2AgentLoop(store, memoryRepo, skillRepo, toolRegistry, llmClient) }
+    val llmClientDelegate = remember { lazy(LazyThreadSafetyMode.NONE) { LlmClient() } }
+    val toolRegistryDelegate = remember { lazy(LazyThreadSafetyMode.NONE) { C2ToolRegistry(context.applicationContext, store, memoryRepo) } }
+    val agentLoopDelegate = remember { lazy(LazyThreadSafetyMode.NONE) { C2AgentLoop(store, memoryRepo, skillRepo, toolRegistryDelegate.value, llmClientDelegate.value) } }
+
+    var settingsRevision by remember { mutableIntStateOf(0) }
+    val perfSnapshot = remember(settingsRevision) { DevicePerformanceProfile.detect(context, store.getPerfMode()) }
+    val perfTier = perfSnapshot.effectiveTier
+    val pageSize = remember(perfTier) { DevicePerformanceProfile.initialHistoryPageSize(perfTier) }
+
+    var loadedCount by remember { mutableIntStateOf(0) }
+    var hasMoreHistory by remember { mutableStateOf(false) }
 
     val messages = remember {
         mutableStateListOf<C2ChatMessage>().apply {
-            val saved = memoryRepo.getHistory()
-            if (saved.isEmpty()) {
+            val (page, more) = memoryRepo.getHistoryPage(offsetFromEnd = 0, limit = pageSize)
+            hasMoreHistory = more
+            loadedCount = page.size
+            if (page.isEmpty()) {
                 add(
                     C2ChatMessage(
                         id = "welcome",
@@ -129,12 +140,13 @@ fun C2App(
                     ),
                 )
             } else {
-                saved.forEach {
+                page.forEach {
                     add(C2ChatMessage(id = it.id, role = it.role, content = it.content, timestampMs = it.timestampMs))
                 }
             }
         }
     }
+    var avatarReady by remember { mutableStateOf(false) }
 
     var inputText by remember { mutableStateOf("") }
     var attachedImageBase64 by remember { mutableStateOf<String?>(null) }
@@ -155,7 +167,6 @@ fun C2App(
     var confirmDeferred by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
 
     var lastBoundaryTapMs by remember { mutableLongStateOf(0L) }
-    var settingsRevision by remember { mutableIntStateOf(0) }
 
     val videoMode = remember(settingsRevision) { store.getAvatarVideoEnabled() }
     val touchBounds = remember(settingsRevision) { store.getTouchBoundariesEnabled() }
@@ -256,7 +267,7 @@ fun C2App(
 
         activeJob = scope.launch {
             try {
-                val res = agentLoop.runTurn(
+                val res = agentLoopDelegate.value.runTurn(
                     userPrompt = displayPrompt,
                     recentHistory = priorHistory,
                     inlineImageBase64 = imageB64,
@@ -322,7 +333,8 @@ fun C2App(
     val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val b64 = withContext(Dispatchers.IO) { encodeScaledJpegBase64(context, uri, maxDimPx = 768) }
+                val maxDim = DevicePerformanceProfile.galleryMaxDimPx(perfTier)
+                val b64 = withContext(Dispatchers.IO) { encodeScaledJpegBase64(context, uri, maxDimPx = maxDim) }
                 if (b64 != null) {
                     attachedImageBase64 = b64
                     caption = "Photo attached (downscaled for fast 2 GB RAM analysis)."
@@ -337,6 +349,11 @@ fun C2App(
         if (!granted) {
             caption = "Microphone permission denied. Grant it in Settings -> Apps -> C2."
         }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(120L)
+        avatarReady = true
     }
 
     LaunchedEffect(isThinking) {
@@ -390,7 +407,7 @@ fun C2App(
         val sys = C2Personality.buildSystemPrompt(
             memoriesBlock = memoryRepo.buildMemoriesPromptBlock(),
             skillsBlock = skillRepo.buildSkillsPromptBlock(),
-            toolsBlock = toolRegistry.promptDescriptionBlock(),
+            toolsBlock = toolRegistryDelegate.value.promptDescriptionBlock(),
             userTitle = store.getUserTitle(),
             preferredLanguage = store.getPreferredLanguage(),
         )
@@ -462,10 +479,12 @@ fun C2App(
 
             Spacer(Modifier.height(6.dp))
 
-            // Avatar Stage
+            // Avatar Stage (loaded after initial home UI frame)
             C2AvatarCard(
                 avatarState = avatarState,
                 caption = if (isThinking) "$caption (${thinkingElapsedSec}s)" else caption,
+                avatarReady = avatarReady,
+                perfTier = perfTier,
                 videoModeEnabled = videoMode,
                 touchBoundariesEnabled = touchBounds,
                 onBoundaryTouched = { zone ->
@@ -508,12 +527,38 @@ fun C2App(
                 }
             }
 
-            // Chat History
+            // Chat History (paginated for 2 GB RAM)
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (hasMoreHistory) {
+                    item(key = "load_older") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    val (older, more) = memoryRepo.getHistoryPage(offsetFromEnd = loadedCount, limit = pageSize)
+                                    hasMoreHistory = more
+                                    if (older.isNotEmpty()) {
+                                        loadedCount += older.size
+                                        messages.addAll(
+                                            0,
+                                            older.map {
+                                                C2ChatMessage(id = it.id, role = it.role, content = it.content, timestampMs = it.timestampMs)
+                                            },
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text("Load older messages", color = C2Colors.AccentViolet, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
                 items(messages, key = { it.id }) { msg ->
                     val isUser = msg.role == "user"
                     Row(
@@ -673,7 +718,7 @@ fun C2App(
     if (showSettings) {
         C2SettingsDialog(
             store = store,
-            llmClient = llmClient,
+            llmClient = llmClientDelegate.value,
             onDismiss = { showSettings = false },
             onSaved = {
                 settingsRevision++

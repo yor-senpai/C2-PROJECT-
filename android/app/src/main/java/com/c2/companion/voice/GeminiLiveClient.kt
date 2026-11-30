@@ -17,12 +17,11 @@ import androidx.core.content.ContextCompat
 import com.c2.companion.accessibility.SecretPatterns
 import com.c2.companion.model.C2AvatarState
 import com.c2.companion.model.C2Defaults
-import okhttp3.OkHttpClient
+import com.c2.companion.network.C2Network
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -44,10 +43,7 @@ class GeminiLiveClient(
     private val onError: (String) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder()
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
+    private val client = C2Network.liveWebSocketClient
 
     private val running = AtomicBoolean(false)
     private val setupReady = AtomicBoolean(false)

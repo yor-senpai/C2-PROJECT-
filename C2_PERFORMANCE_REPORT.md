@@ -1,53 +1,45 @@
-# C2 Performance & 2 GB RAM Footprint Report
+# C2 Performance & 2 GB RAM Overhaul Report
 
 > **Verification Scope**:
-> - **Measured Statically (CI Build + `unzip -l` + REA Apktool)**: Exact APK size, uncompressed payload size, `classes.dex` weight, resource/locale footprint, asset breakdown, and comparison against both `aura-1.0.712.apk` and `C2-v4.0.0-aura-c2.apk`.
-> - **Not Measured Live**: Runtime PSS/heap RAM (`dumpsys meminfo`), cold-start latency, live CPU %, and battery %/hr are **unmeasured** because no physical Android device or emulator (`adb`) is attached in this environment.
+> - **Implemented & Statically Verified**: Shared singleton `OkHttpClient` (`C2Network`), `DevicePerformanceProfile` (`AUTO`/`LOW`/`BALANCED`/`HIGH` RAM detection), staged cold startup (`C2Application` deferred recovery + `avatarReady` post-frame load), lazy `LlmClient`/`C2ToolRegistry`/`C2AgentLoop` initialization, paginated chat history (`getHistoryPage`), `C2AvatarBitmapCache` + `ON_STOP` lifecycle pausing + `onTrimMemory` eviction, and lightweight native `WindowManager` pill (`C2OverlayService`).
+> - **Not Measured Live**: Live runtime metrics on a physical **2 GB RAM / Android 12** device (`Cold startup`, `Idle RAM`, `Chat RAM`, `TTS RAM`, `Live RAM`, `Avatar RAM`, `Overlay RAM`, `Peak RAM`, `CPU %`, `Battery`) are **unmeasured** because no `adb` device or emulator exists in this environment. Per policy, release publication is gated until hardware measurements are recorded below.
 
 ---
 
-## 1. Binary Size Comparison (Observed APK Measurements)
+## 1. Performance-First Architecture Implemented
 
-| Artifact | Compressed Size (Bytes / MiB) | Uncompressed Archive Bytes | DEX Count / Weight | Heavy ML / SDK Payloads |
-|---|---:|---:|---|---|
-| **AURA (`aura-1.0.712.apk`)** | `161,788,364` B (~154.3 MiB) | `228,914,168` B | 8+ DEX (>96.9 MB top 8 DEX) | OmniParser YOLO `20.58 MB`, ONNX Runtime `~30.7 MB`, Sherpa-ONNX `~31.3 MB`, WebRTC `~16.3 MB`, Silero VAD + WakeWord `~5.5 MB`, Firebase |
-| **C2 Baseline (`C2-v4.0.0-aura-c2.apk`)** | `25,212,642` B (~24.0 MiB) | `27,466,355` B | 1 DEX (`3,779,736` B) | ML Kit Latin OCR (`~17.8 MB` `.so` across 2 ABIs + TFLite models); `resources.arsc = 393,736` B (78 locales) |
-| **C2 Upgraded (`C2-release.apk` v4.1.0)** | `25,914,086` B (~24.7 MiB) | `28,362,349` B | 1 DEX (`4,087,516` B) | Same slim ML Kit OCR (`11.06 MB` `arm64-v8a` + `6.78 MB` `armeabi-v7a`); restored 5 C2 `.mp4` videos (`~731 KB` total) + C2 launcher mipmaps (`~154 KB`); `resources.arsc` **reduced 77.8% to `87,384` B** (`resConfigs "en", "hi"`) |
-
-**Net Reduction vs AURA**: **`C2-release.apk` is 84.0% smaller compressed (`25.9 MB` vs `161.8 MB`) and 87.6% smaller uncompressed (`28.4 MB` vs `228.9 MB`).**
-
----
-
-## 2. Architecture Choices for 2 GB RAM & Battery Efficiency
-
-1. **Zero ONNX Runtime / Sherpa-ONNX / WebRTC / Firebase Native Heaps**:
-   - C2 omits `omniparser_icon_detect.onnx`, ONNX Runtime (`libonnxruntime.so`), Sherpa-ONNX (`libsherpa-onnx-jni.so`), WebRTC (`libjingle_peerconnection_so.so`), and Firebase telemetry services.
-   - `C2McpServer` uses pure Kotlin loopback `ServerSocket` (`127.0.0.1:8765`) with a `10 s` socket `soTimeout`, preventing leaked coroutine threads.
-2. **Downsampled Image & Avatar Decoding (`C2AvatarCard.kt`, `C2App.kt`)**:
-   - The 5 bundled character pose JPEGs (`617 KB` – `830 KB` compressed) are decoded with `BitmapFactory.Options(inSampleSize)` bounded to `<= 420 px` in `Bitmap.Config.RGB_565` (~0.35 MB heap per rendered pose instead of 8–16 MB uncompressed ARGB_8888).
-   - User-picked gallery photos (`encodeScaledJpegBase64`) are downsampled to `<= 768 px` (`RGB_565`, JPEG quality `72%`), encoded, and **recycled immediately** (`bmp.recycle()`).
-3. **Opt-In Motion Video Avatar (Off by Default on 2 GB RAM)**:
-   - Default mode renders static/pulsed downsampled poses; users may enable animated muted `VideoView` loops (`res/raw/c2_*.mp4`, `116–173 KB` each, `AUDIOFOCUS_NONE`) from Settings when desired, with `stopPlayback()` called automatically in `onRelease`.
-4. **On-Demand Accessibility + Recyclable OCR Fallback (`OcrFallback.kt`, `C2AccessibilityService.kt`)**:
-   - Tree reads come first via `AccessibilityService` (`maxNodes = 320`, `MAX_TREE_DEPTH = 45`).
-   - `perceive_screen` captures a single `AccessibilityService.takeScreenshot()` bitmap only on explicit fallback calls (no persistent `MediaProjection` `VirtualDisplay` mirror), closes `TextRecognition` immediately, and forces deterministic `bitmap.recycle()` in success, failure, and cancellation paths.
-5. **Lazy Voice Capture & Hardware AEC (`GeminiLiveClient.kt`, `CommAudio.kt`)**:
-   - `AudioRecord` (16 kHz PCM, `1600`-byte loop chunks) and `AudioTrack` (24 kHz PCM) allocate only during active voice sessions and tear down cleanly inside `stop()`, restoring `AudioManager.MODE_NORMAL`.
-6. **R8 Shrinking & Resource Stripping (`build.gradle.kts`)**:
-   - `isMinifyEnabled = true`, `isShrinkResources = true`, `resourceConfigurations += listOf("en", "hi")`, `abiFilters = ["arm64-v8a", "armeabi-v7a"]`, and `android:largeHeap="false"`.
+1. **Single Shared Network Pool (`network/C2Network.kt`)**:
+   - Consolidated `LlmClient` and `GeminiLiveClient` onto one shared `OkHttpClient` (`Dispatcher(maxRequests=8, maxRequestsPerHost=4)`, `ConnectionPool(maxIdleConnections=3, 30s)`), eliminating duplicate thread pools and idle socket caches.
+   - Evicts idle sockets automatically in `C2Application.onTrimMemory(...)`.
+2. **Adaptive Device Mode (`perf/DevicePerformanceProfile.kt`)**:
+   - Reads `ActivityManager.MemoryInfo` (`totalMem`, `availMem`, `isLowRamDevice`) and auto-selects:
+     - **`LOW`** (`isLowRamDevice || totalMem <= 2560 MB || availMem <= 450 MB`): Static poses (`<= 280 px`, `RGB_565`), pulse animations OFF, video avatar disabled, gallery images scaled `<= 512 px`, initial chat page `12` messages, cache cleared on `ON_STOP`.
+     - **`BALANCED`** (`<= 4608 MB`): `420 px` poses, subtle pulse, gallery `<= 768 px`, initial chat page `20` messages.
+     - **`HIGH`** (`> 4608 MB`): `640 px` poses, full animations + opt-in video avatar, gallery `<= 1024 px`, initial chat page `35` messages.
+   - Manual override (`AUTO`, `LOW`, `BALANCED`, `HIGH`) available in **Settings -> Adaptive Performance & Avatar**.
+3. **Staged Cold Startup (`C2Application.kt`, `ui/C2App.kt`)**:
+   - `C2Application.onCreate()` defers `C2TaskStore.recoverInterruptedTasks()` off the main thread onto `Dispatchers.IO`.
+   - `C2App` renders the lightweight chat UI on frame 1 using paginated history, then sets `avatarReady = true` after `120 ms`.
+   - `LlmClient`, `C2ToolRegistry`, and `C2AgentLoop` use lazy initialization (`LazyThreadSafetyMode.NONE`).
+4. **Avatar & Memory Hygiene (`ui/C2AvatarCard.kt`)**:
+   - `C2AvatarBitmapCache` bounds pose decoding to at most **2 entries**, pauses animations & `VideoView` on `Lifecycle.Event.ON_STOP`, and clears caches on `TRIM_MEMORY_BACKGROUND` / `TRIM_MEMORY_RUNNING_LOW`.
+5. **Lightweight Native Overlay (`overlay/C2OverlayService.kt`)**:
+   - Uses a tiny native `LinearLayout` + `TextView` floating pill via `WindowManager.TYPE_APPLICATION_OVERLAY` (`FLAG_NOT_FOCUSABLE`) instead of a heavy full-screen transparent Activity or WebView.
 
 ---
 
-## 3. Recommended Live Benchmarking Commands (On Physical 2 GB Device)
+## 2. Physical 2 GB RAM / Android 12 Benchmark Ledger (Pending Device Execution)
 
-After installing `C2-release.apk` (`adb install -r C2-release.apk`):
-```bash
-# Measure idle RSS/PSS memory footprint
-adb shell dumpsys meminfo com.c2.companion
+Run the following after `adb install -r C2-release.apk` on the target 2 GB RAM Android 12 device and fill in the observed values:
 
-# Measure cold start time
-adb shell am start -W com.c2.companion/.MainActivity
-
-# Inspect active wakelocks / battery attribution
-adb shell dumpsys batterystats com.c2.companion
-```
+| Metric | Measurement Command / Method | Measured Value |
+|---|---|---|
+| **APK Size (Compressed)** | `ls -lh C2-release.apk` / CI verify step | Recorded in CI (`~25–26 MB`) |
+| **Cold Startup Time** | `adb shell am start -W com.c2.companion/.MainActivity` (`TotalTime`) | *Pending device* |
+| **Idle RAM (PSS)** | `adb shell dumpsys meminfo com.c2.companion` (`TOTAL PSS`) | *Pending device* |
+| **Chat RAM (Active)** | `dumpsys meminfo` after 20-message turn | *Pending device* |
+| **Gemini TTS / Command RAM** | `dumpsys meminfo` during Mode B TTS playback | *Pending device* |
+| **Gemini Live RAM** | `dumpsys meminfo` during Mode A WebSocket audio | *Pending device* |
+| **Avatar RAM (Pose vs Video)** | `dumpsys meminfo` (`Graphics` + `Java Heap`) | *Pending device* |
+| **Overlay Pill RAM** | `dumpsys meminfo` with `C2OverlayService` active | *Pending device* |
+| **Peak RAM / CPU / Battery** | `adb shell top -n 5` / `dumpsys batterystats com.c2.companion` | *Pending device* |

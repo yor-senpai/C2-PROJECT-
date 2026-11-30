@@ -161,6 +161,12 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
     fun getAllowHeadlessHighRiskMcp(): Boolean = getBoolean(KEY_MCP_HIGH_RISK, false)
     fun setAllowHeadlessHighRiskMcp(allowed: Boolean) = putBoolean(KEY_MCP_HIGH_RISK, allowed)
 
+    fun getPerfMode(): String = getString(KEY_PERF_MODE, "AUTO").ifBlank { "AUTO" }
+    fun setPerfMode(mode: String) = putString(KEY_PERF_MODE, mode.trim().uppercase())
+
+    fun getOverlayEnabled(): Boolean = getBoolean(KEY_OVERLAY_ENABLED, false)
+    fun setOverlayEnabled(enabled: Boolean) = putBoolean(KEY_OVERLAY_ENABLED, enabled)
+
     fun getMcpToken(): String {
         val existing = getString(KEY_MCP_TOKEN, "")
         if (existing.isNotBlank()) return existing
@@ -190,5 +196,7 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
         private const val KEY_MCP_ENABLED = "mcp_enabled"
         private const val KEY_MCP_HIGH_RISK = "mcp_allow_high_risk"
         private const val KEY_MCP_TOKEN = "mcp_bearer_token"
+        private const val KEY_PERF_MODE = "perf_mode"
+        private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
     }
 }

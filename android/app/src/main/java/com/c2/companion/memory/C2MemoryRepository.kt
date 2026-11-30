@@ -105,6 +105,18 @@ class C2MemoryRepository(private val store: KeyValueStore) {
         return runCatching { json.decodeFromString<List<StoredHistoryMessage>>(raw) }.getOrDefault(emptyList())
     }
 
+    /**
+     * Paginates stored chat history from the tail (`offsetFromEnd = 0` returns the latest `limit` messages)
+     * so 2 GB RAM devices only inflate recent messages at startup.
+     */
+    fun getHistoryPage(offsetFromEnd: Int, limit: Int): Pair<List<StoredHistoryMessage>, Boolean> {
+        val all = getHistory()
+        if (all.isEmpty() || limit <= 0) return emptyList<StoredHistoryMessage>() to false
+        val safeEnd = (all.size - offsetFromEnd.coerceAtLeast(0)).coerceAtLeast(0)
+        val safeStart = (safeEnd - limit).coerceAtLeast(0)
+        return all.subList(safeStart, safeEnd) to (safeStart > 0)
+    }
+
     fun appendHistory(role: String, content: String, id: String = UUID.randomUUID().toString()) {
         val current = getHistory().toMutableList()
         current.add(

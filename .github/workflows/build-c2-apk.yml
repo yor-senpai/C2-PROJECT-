@@ -5,6 +5,11 @@ on:
     branches:
       - aura-feature-integration
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish GitHub Release (enable only after physical 2GB RAM benchmarks pass)"
+        required: false
+        default: "false"
 
 permissions:
   contents: write
@@ -94,6 +99,7 @@ jobs:
             C2-source-code.zip
 
       - name: Publish GitHub Release on aura-feature-integration
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v4.1.0-aura-c2

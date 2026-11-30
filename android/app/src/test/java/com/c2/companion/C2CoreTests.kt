@@ -14,6 +14,9 @@ import com.c2.companion.memory.C2MemoryRepository
 import com.c2.companion.memory.InMemoryKeyValueStore
 import com.c2.companion.model.C2AvatarState
 import com.c2.companion.model.C2Defaults
+import com.c2.companion.perf.C2EffectiveTier
+import com.c2.companion.perf.C2PerfMode
+import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tasks.C2TaskStore
 import com.c2.companion.voice.C2VoiceCommandEngine
@@ -261,5 +264,42 @@ class C2CoreTests {
         assertEquals("en-IN", C2VoiceCommandEngine.resolveRecognizerTag("hinglish"))
         assertTrue(C2VoiceCommandEngine.mapSpeechError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS).contains("Microphone"))
         assertTrue(C2VoiceCommandEngine.mapSpeechError(SpeechRecognizer.ERROR_NO_MATCH).contains("try again"))
+    }
+
+    @Test
+    fun performanceProfile_selectsLowTierFor2GbRamAndPaginatesHistory() {
+        assertEquals(
+            C2EffectiveTier.LOW,
+            DevicePerformanceProfile.resolveTier(C2PerfMode.AUTO, totalRamMb = 2048L, availRamMb = 620L, isLowRamDevice = true),
+        )
+        assertEquals(
+            C2EffectiveTier.BALANCED,
+            DevicePerformanceProfile.resolveTier(C2PerfMode.AUTO, totalRamMb = 4096L, availRamMb = 1400L, isLowRamDevice = false),
+        )
+        assertEquals(
+            C2EffectiveTier.HIGH,
+            DevicePerformanceProfile.resolveTier(C2PerfMode.AUTO, totalRamMb = 8192L, availRamMb = 3500L, isLowRamDevice = false),
+        )
+        assertEquals(
+            C2EffectiveTier.HIGH,
+            DevicePerformanceProfile.resolveTier(C2PerfMode.HIGH, totalRamMb = 2048L, availRamMb = 500L, isLowRamDevice = true),
+        )
+        assertFalse(DevicePerformanceProfile.animationsEnabled(C2EffectiveTier.LOW))
+        assertTrue(DevicePerformanceProfile.avatarMaxDimPx(C2EffectiveTier.LOW) < DevicePerformanceProfile.avatarMaxDimPx(C2EffectiveTier.HIGH))
+
+        val store = InMemoryKeyValueStore()
+        val repo = C2MemoryRepository(store)
+        for (i in 1..25) repo.appendHistory("user", "Message $i")
+
+        val (page1, hasMore1) = repo.getHistoryPage(offsetFromEnd = 0, limit = 12)
+        assertEquals(12, page1.size)
+        assertTrue(hasMore1)
+        assertEquals("Message 14", page1.first().content)
+        assertEquals("Message 25", page1.last().content)
+
+        val (page2, hasMore2) = repo.getHistoryPage(offsetFromEnd = 12, limit = 12)
+        assertEquals(12, page2.size)
+        assertTrue(hasMore2)
+        assertEquals("Message 2", page2.first().content)
     }
 }

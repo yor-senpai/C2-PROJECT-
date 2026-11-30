@@ -31,15 +31,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -47,32 +48,107 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.c2.companion.R
 import com.c2.companion.avatar.C2AvatarInteraction
 import com.c2.companion.avatar.C2TouchZone
 import com.c2.companion.model.C2AvatarState
+import com.c2.companion.perf.C2EffectiveTier
+import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.ui.theme.C2Colors
+
+/**
+ * Bounded 2-entry pose bitmap cache so switching IDLE <-> TALKING avoids repeated
+ * JPEG decoding while releasing references immediately on ON_STOP / onTrimMemory.
+ */
+object C2AvatarBitmapCache {
+    private val map = LinkedHashMap<Long, android.graphics.Bitmap>(4, 0.75f, true)
+
+    @Synchronized
+    fun getOrDecode(context: Context, resId: Int, maxDimPx: Int): Bitmap? {
+        val key = (resId.toLong() shl 16) or maxDimPx.toLong()
+        map[key]?.let { return it }
+        val decoded = decodeDownsampledPose(context, resId, maxDimPx) ?: return null
+        if (map.size >= 2) {
+            val eldestKey = map.keys.firstOrNull()
+            if (eldestKey != null) map.remove(eldestKey)
+        }
+        map[key] = decoded
+        return decoded
+    }
+
+    @Synchronized
+    fun clear() {
+        map.clear()
+    }
+
+    private fun decodeDownsampledPose(context: Context, resId: Int, maxDimPx: Int): Bitmap? {
+        return runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeResource(context.resources, resId, boundsOpts)
+            var sample = 1
+            while (boundsOpts.outWidth / sample > maxDimPx || boundsOpts.outHeight / sample > maxDimPx) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeResource(context.resources, resId, decodeOpts)
+        }.getOrNull()
+    }
+}
 
 @Composable
 fun C2AvatarCard(
     avatarState: C2AvatarState,
     caption: String,
+    avatarReady: Boolean,
+    perfTier: C2EffectiveTier,
     videoModeEnabled: Boolean,
     touchBoundariesEnabled: Boolean,
     onBoundaryTouched: (C2TouchZone) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val pulseTransition = rememberInfiniteTransition(label = "c2_pulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = if (avatarState == C2AvatarState.TALKING) 1.045f else 1.015f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (avatarState == C2AvatarState.TALKING) 550 else 1600),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "scale",
-    )
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isVisible by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> isVisible = true
+                Lifecycle.Event.ON_STOP -> {
+                    isVisible = false
+                    if (perfTier == C2EffectiveTier.LOW) {
+                        C2AvatarBitmapCache.clear()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val animatePulse = isVisible && DevicePerformanceProfile.animationsEnabled(perfTier)
+    val pulseScale = if (animatePulse) {
+        val pulseTransition = rememberInfiniteTransition(label = "c2_pulse")
+        val animated by pulseTransition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = if (avatarState == C2AvatarState.TALKING) 1.04f else 1.012f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (avatarState == C2AvatarState.TALKING) 550 else 1600),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "scale",
+        )
+        animated
+    } else {
+        1.0f
+    }
 
     val ringColor = when (avatarState) {
         C2AvatarState.TALKING -> C2Colors.StatusSuccess
@@ -90,6 +166,9 @@ fun C2AvatarCard(
         C2AvatarState.BOUNDARY -> "BOUNDARY"
     }
 
+    val maxDim = DevicePerformanceProfile.avatarMaxDimPx(perfTier)
+    val useVideo = avatarReady && isVisible && videoModeEnabled && perfTier != C2EffectiveTier.LOW
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -102,7 +181,7 @@ fun C2AvatarCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(98.dp)
+                    .size(94.dp)
                     .scale(pulseScale)
                     .clip(RoundedCornerShape(16.dp))
                     .background(
@@ -119,8 +198,11 @@ fun C2AvatarCard(
                             C2AvatarInteraction.hitTestTouchZone(nx, ny)?.let(onBoundaryTouched)
                         }
                     },
+                contentAlignment = Alignment.Center,
             ) {
-                if (videoModeEnabled) {
+                if (!avatarReady) {
+                    Text("C2", color = C2Colors.AccentViolet, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                } else if (useVideo) {
                     val rawRes = rawVideoResFor(avatarState)
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
@@ -148,11 +230,11 @@ fun C2AvatarCard(
                     )
                 } else {
                     val poseRes = drawablePoseResFor(avatarState)
-                    val bitmap = remember(poseRes) {
-                        decodeDownsampledPose(context, poseRes, maxDimPx = 420)
+                    val bitmap = remember(poseRes, maxDim) {
+                        C2AvatarBitmapCache.getOrDecode(context, poseRes, maxDim)
                     }
                     if (bitmap != null) {
-                        Image(
+                        androidx.compose.foundation.Image(
                             bitmap = bitmap.asImageBitmap(),
                             contentDescription = "C2 avatar $stateLabel",
                             contentScale = ContentScale.Crop,
@@ -184,13 +266,11 @@ fun C2AvatarCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    if (videoModeEnabled) {
-                        Text(
-                            text = "· VIDEO",
-                            color = C2Colors.TextMuted,
-                            fontSize = 10.sp,
-                        )
-                    }
+                    Text(
+                        text = "· ${perfTier.name}",
+                        color = C2Colors.TextMuted,
+                        fontSize = 10.sp,
+                    )
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -219,24 +299,4 @@ private fun rawVideoResFor(state: C2AvatarState): Int = when (state) {
     C2AvatarState.TALKING -> R.raw.c2_talking
     C2AvatarState.UPSET -> R.raw.c2_upset
     C2AvatarState.BOUNDARY -> R.raw.c2_boundary
-}
-
-/**
- * Downsamples avatar JPEGs to <= 420px RGB_565 so all 5 poses stay strictly
- * within tight 2 GB RAM budgets (< ~0.4 MB bitmap heap each).
- */
-private fun decodeDownsampledPose(context: Context, resId: Int, maxDimPx: Int): Bitmap? {
-    return runCatching {
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeResource(context.resources, resId, boundsOpts)
-        var sample = 1
-        while (boundsOpts.outWidth / sample > maxDimPx || boundsOpts.outHeight / sample > maxDimPx) {
-            sample *= 2
-        }
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }
-        BitmapFactory.decodeResource(context.resources, resId, decodeOpts)
-    }.getOrNull()
 }

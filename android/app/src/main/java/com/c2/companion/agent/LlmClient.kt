@@ -2,6 +2,7 @@ package com.c2.companion.agent
 
 import com.c2.companion.accessibility.SecretPatterns
 import com.c2.companion.model.C2Defaults
+import com.c2.companion.network.C2Network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -60,11 +61,7 @@ data class LlmTurnResult(
  * dual-key rotation (primary + backup) and automatic fallback model routing.
  */
 class LlmClient(
-    private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(24, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
-        .build(),
+    private val httpClient: OkHttpClient = C2Network.httpClient,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
