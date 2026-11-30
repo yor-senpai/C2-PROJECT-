@@ -13,7 +13,7 @@ android {
         applicationId = "com.c2.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
+        versionCode = 14
         versionName = "4.1.0-aura-c2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
