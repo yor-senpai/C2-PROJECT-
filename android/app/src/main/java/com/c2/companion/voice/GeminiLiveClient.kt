@@ -1,157 +1,395 @@
 package com.c2.companion.voice
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import androidx.core.content.ContextCompat
+import com.c2.companion.accessibility.SecretPatterns
+import com.c2.companion.model.C2AvatarState
+import com.c2.companion.model.C2Defaults
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * Gemini Live bidirectional WebSocket PCM audio streaming client.
+ * Improvements adapted from AURA's LiveVoice + PcmStreamPlayer + CommAudio:
+ * - Awaits `setupComplete` before transmitting microphone frames.
+ * - Uses `realtimeInput.audio` + `inputAudioTranscription`/`outputAudioTranscription` + `speechConfig`.
+ * - Enforces `CommAudio` AEC routing + Android AcousticEchoCanceler when supported.
+ * - Marshals all UI state/transcript callbacks onto Android Main Looper safely.
+ * - Supports `sessionResumption` handles + bounded auto-reconnect on `goAway` or transient socket drop.
+ */
 class GeminiLiveClient(
-    private val scope: CoroutineScope,
-    private val onCaption: (role: String, text: String) -> Unit,
-    private val onState: (listening: Boolean, speaking: Boolean) -> Unit,
+    private val context: Context,
+    private val onState: (C2AvatarState) -> Unit,
+    private val onTranscript: (role: String, text: String) -> Unit,
+    private val onCaption: (String) -> Unit,
     private val onError: (String) -> Unit,
 ) {
-    private val http = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
-    private var ws: WebSocket? = null
-    private var recorder: AudioRecord? = null
-    private var player: AudioTrack? = null
-    private var streamJob: Job? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val client = OkHttpClient.Builder()
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
 
-    @Volatile var isRunning: Boolean = false
-        private set
+    private val running = AtomicBoolean(false)
+    private val setupReady = AtomicBoolean(false)
+    private val reconnectAttempts = AtomicInteger(0)
+    private val sessionIdCounter = AtomicInteger(0)
+    private val playbackLock = Any()
+
+    private var webSocket: WebSocket? = null
+    private var recorder: AudioRecord? = null
+    private var aec: AcousticEchoCanceler? = null
+    private var player: AudioTrack? = null
+    private var micThread: Thread? = null
+
+    private var activeApiKey = ""
+    private var activeModel = C2Defaults.DEFAULT_LIVE_MODEL
+    private var activeSystemPrompt = ""
+    private var activeVoiceName = C2Defaults.DEFAULT_LIVE_VOICE
+    private var resumeHandle = AtomicReference<String?>(null)
+
+    private val outputCaptionBuffer = StringBuilder()
+
+    fun isActive(): Boolean = running.get()
 
     fun start(
         apiKey: String,
-        model: String = "models/gemini-2.0-flash-live-001",
-        systemPrompt: String,
+        systemInstruction: String,
+        model: String = C2Defaults.DEFAULT_LIVE_MODEL,
+        voiceName: String = C2Defaults.DEFAULT_LIVE_VOICE,
     ) {
-        if (apiKey.isBlank()) {
-            onError("Gemini API key is required for Live mode.")
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            postError("Microphone permission required for Gemini Live.")
             return
         }
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) {
+            postError("Add a verified Gemini API key in Settings first.")
+            return
+        }
+
         stop()
-        isRunning = true
-        val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$apiKey"
-        ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                val setup = JSONObject().put(
-                    "setup",
-                    JSONObject()
-                        .put("model", model)
-                        .put("generationConfig", JSONObject().put("responseModalities", JSONArray().put("AUDIO")))
-                        .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))),
-                )
-                webSocket.send(setup.toString())
-                beginAudioLoop()
-            }
+        activeApiKey = cleanKey
+        activeModel = model.ifBlank { C2Defaults.DEFAULT_LIVE_MODEL }
+        activeSystemPrompt = systemInstruction
+        activeVoiceName = voiceName.ifBlank { C2Defaults.DEFAULT_LIVE_VOICE }
+        resumeHandle.set(null)
+        reconnectAttempts.set(0)
+        running.set(true)
 
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                handleMessage(text)
-            }
+        CommAudio.enter(context)
+        openSocketConnection()
+    }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (isRunning) {
-                    onError("Live connection error: ${t.message ?: "disconnected"}")
-                    stop()
+    private fun openSocketConnection() {
+        val currentSession = sessionIdCounter.incrementAndGet()
+        setupReady.set(false)
+        outputCaptionBuffer.clear()
+        postState(C2AvatarState.THINKING)
+        postCaption("Connecting to Gemini Live...")
+
+        val req = Request.Builder()
+            .url(LiveWireCodec.endpointUrl(activeApiKey))
+            .build()
+
+        webSocket = client.newWebSocket(
+            req,
+            object : WebSocketListener() {
+                override fun onOpen(ws: WebSocket, response: Response) {
+                    if (!running.get() || sessionIdCounter.get() != currentSession) return
+                    val setupPayload = LiveWireCodec.buildSetupJson(
+                        model = activeModel,
+                        systemInstruction = activeSystemPrompt,
+                        voiceName = activeVoiceName,
+                        resumeHandle = resumeHandle.get(),
+                    )
+                    ws.send(setupPayload)
                 }
-            }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                stop()
+                override fun onMessage(ws: WebSocket, text: String) {
+                    if (!running.get() || sessionIdCounter.get() != currentSession) return
+                    handleServerMessage(ws, text, currentSession)
+                }
+
+                override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                    if (sessionIdCounter.get() != currentSession) return
+                    val reason = SecretPatterns.redact(t.message ?: "WebSocket connection failed")
+                    val canRetry = running.get() &&
+                        resumeHandle.get() != null &&
+                        reconnectAttempts.incrementAndGet() <= MAX_RECONNECTS
+                    if (canRetry) {
+                        postCaption("Live connection dropped; resuming (${reconnectAttempts.get()}/$MAX_RECONNECTS)...")
+                        mainHandler.postDelayed({
+                            if (running.get() && sessionIdCounter.get() == currentSession) {
+                                openSocketConnection()
+                            }
+                        }, 1000L)
+                    } else if (running.get()) {
+                        postError("Gemini Live error: $reason")
+                        stop()
+                    }
+                }
+
+                override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                    if (sessionIdCounter.get() == currentSession && running.get()) {
+                        val shouldResume = (code != 1000 || reason == GO_AWAY_CLOSE_REASON) &&
+                            resumeHandle.get() != null &&
+                            reconnectAttempts.incrementAndGet() <= MAX_RECONNECTS
+                        if (shouldResume) {
+                            mainHandler.postDelayed({
+                                if (running.get()) openSocketConnection()
+                            }, 800L)
+                        } else {
+                            stop()
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    private fun handleServerMessage(ws: WebSocket, rawText: String, sessionId: Int) {
+        val frame = LiveWireCodec.parseServerFrame(rawText) ?: return
+
+        frame.sessionResumptionHandle?.let { resumeHandle.set(it) }
+
+        if (frame.setupComplete && setupReady.compareAndSet(false, true)) {
+            reconnectAttempts.set(0)
+            postCaption("Live Ready · Listening...")
+            postState(C2AvatarState.IDLE)
+            beginAudioCaptureAndPlayback(ws, sessionId)
+        }
+
+        if (frame.interrupted) {
+            interruptPlayback()
+            outputCaptionBuffer.clear()
+            postState(C2AvatarState.IDLE)
+        }
+
+        frame.inputTranscript?.takeIf { it.isNotBlank() }?.let { heard ->
+            postTranscript("user", heard.trim())
+        }
+
+        frame.outputTranscript?.takeIf { it.isNotBlank() }?.let { spoken ->
+            outputCaptionBuffer.append(spoken)
+            postCaption(outputCaptionBuffer.toString().takeLast(220))
+        }
+
+        for (b64 in frame.audioBase64) {
+            val pcm = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: continue
+            postState(C2AvatarState.TALKING)
+            writePlaybackPcm(pcm)
+        }
+
+        if (frame.turnComplete) {
+            val completeText = outputCaptionBuffer.toString().trim()
+            outputCaptionBuffer.clear()
+            if (completeText.isNotEmpty()) {
+                postTranscript("assistant", completeText)
             }
-        })
+            if (running.get()) postState(C2AvatarState.IDLE)
+        }
+
+        if (frame.goAwayTimeLeftMs != null && running.get() && resumeHandle.get() != null) {
+            postCaption("Refreshing Live session...")
+            ws.close(1000, GO_AWAY_CLOSE_REASON)
+        }
     }
 
     @SuppressLint("MissingPermission")
-    private fun beginAudioLoop() {
-        val inBuf = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
-        val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, inBuf)
-        recorder = rec
+    private fun beginAudioCaptureAndPlayback(ws: WebSocket, sessionId: Int) {
+        if (micThread?.isAlive == true) return
 
-        val outBuf = AudioTrack.getMinBufferSize(24_000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(24_000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setBufferSizeInBytes(outBuf)
-            .build()
-        player = track
-        track.play()
-        rec.startRecording()
-        onState(true, false)
+        val sampleRate = 16000
+        val minRecBuf = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        ).coerceAtLeast(3200)
 
-        streamJob = scope.launch(Dispatchers.IO) {
-            val buf = ByteArray(3200)
-            while (isActive && isRunning) {
-                val n = rec.read(buf, 0, buf.size)
-                if (n > 0) {
-                    val b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)
-                    val chunk = JSONObject().put("mimeType", "audio/pcm;rate=16000").put("data", b64)
-                    val frame = JSONObject().put("realtimeInput", JSONObject().put("mediaChunks", JSONArray().put(chunk)))
-                    ws?.send(frame.toString())
+        val localRecorder = runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minRecBuf,
+            )
+        }.getOrNull()
+
+        if (localRecorder == null || localRecorder.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { localRecorder?.release() }
+            postError("Microphone hardware busy or unavailable for Live audio.")
+            stop()
+            return
+        }
+        recorder = localRecorder
+
+        if (AcousticEchoCanceler.isAvailable()) {
+            aec = runCatching {
+                AcousticEchoCanceler.create(localRecorder.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
+        }
+
+        ensurePlayerInitialized()
+
+        localRecorder.startRecording()
+        micThread = Thread {
+            val buf = ByteArray(1600) // ~50 ms of 16 kHz mono 16-bit PCM
+            try {
+                while (running.get() && setupReady.get() && sessionIdCounter.get() == sessionId) {
+                    val read = localRecorder.read(buf, 0, buf.size)
+                    if (read > 0) {
+                        val b64 = Base64.encodeToString(buf, 0, read, Base64.NO_WRAP)
+                        val sent = ws.send(LiveWireCodec.buildAudioFrameJson(b64))
+                        if (!sent) break
+                    } else if (read < 0) {
+                        break
+                    }
                 }
+            } catch (_: Throwable) {
+                // Socket / AudioRecord torn down cleanly
+            }
+        }.apply {
+            name = "C2-LiveMic"
+            start()
+        }
+    }
+
+    private fun ensurePlayerInitialized() {
+        synchronized(playbackLock) {
+            if (player != null) return
+            val minPlayBuf = AudioTrack.getMinBufferSize(
+                24000,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            ).coerceAtLeast(4800)
+
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(24000)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(minPlayBuf * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track.play()
+                player = track
+            } else {
+                runCatching { track.release() }
             }
         }
     }
 
-    private fun handleMessage(raw: String) {
-        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return
-        val sc = root.optJSONObject("serverContent") ?: return
-        val parts = sc.optJSONObject("modelTurn")?.optJSONArray("parts")
-        if (parts != null) {
-            for (i in 0 until parts.length()) {
-                val part = parts.optJSONObject(i) ?: continue
-                val txt = part.optString("text", "")
-                if (txt.isNotEmpty()) onCaption("assistant", txt)
-                val b64 = part.optJSONObject("inlineData")?.optString("data", "").orEmpty()
-                if (b64.isNotEmpty()) {
-                    onState(true, true)
-                    val pcm = Base64.decode(b64, Base64.DEFAULT)
-                    player?.write(pcm, 0, pcm.size)
+    private fun writePlaybackPcm(pcm: ByteArray) {
+        synchronized(playbackLock) {
+            val track = player ?: return
+            if (!running.get() || track.state != AudioTrack.STATE_INITIALIZED) return
+            runCatching {
+                if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    track.play()
                 }
+                track.write(pcm, 0, pcm.size)
             }
         }
-        if (sc.optBoolean("turnComplete", false)) {
-            onState(true, false)
-        }
+    }
+
+    fun sendUserText(text: String) {
+        if (!running.get() || !setupReady.get() || text.isBlank()) return
+        webSocket?.send(LiveWireCodec.buildClientTextTurnJson(text))
     }
 
     fun interruptPlayback() {
-        runCatching {
-            player?.pause()
-            player?.flush()
-            player?.play()
+        synchronized(playbackLock) {
+            runCatching {
+                player?.pause()
+                player?.flush()
+            }
         }
-        onState(isRunning, false)
+        postState(C2AvatarState.IDLE)
     }
 
     fun stop() {
-        isRunning = false
-        streamJob?.cancel()
-        streamJob = null
-        runCatching { ws?.close(1000, "Closed") }
-        ws = null
-        runCatching { recorder?.stop() }
-        runCatching { recorder?.release() }
+        running.set(false)
+        setupReady.set(false)
+        sessionIdCounter.incrementAndGet()
+
+        val ws = webSocket
+        webSocket = null
+        runCatching { ws?.close(1000, "Stopped by user") }
+
+        val rec = recorder
         recorder = null
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
-        player = null
-        onState(false, false)
+        runCatching { rec?.stop() }
+        runCatching { rec?.release() }
+
+        runCatching { aec?.release() }
+        aec = null
+
+        runCatching { micThread?.join(250) }
+        micThread = null
+
+        synchronized(playbackLock) {
+            val trk = player
+            player = null
+            runCatching { trk?.pause() }
+            runCatching { trk?.flush() }
+            runCatching { trk?.stop() }
+            runCatching { trk?.release() }
+        }
+
+        CommAudio.leave(context)
+        postState(C2AvatarState.IDLE)
+    }
+
+    private fun postState(state: C2AvatarState) {
+        mainHandler.post { onState(state) }
+    }
+
+    private fun postTranscript(role: String, text: String) {
+        mainHandler.post { onTranscript(role, text) }
+    }
+
+    private fun postCaption(text: String) {
+        mainHandler.post { onCaption(text) }
+    }
+
+    private fun postError(message: String) {
+        mainHandler.post { onError(message) }
+    }
+
+    companion object {
+        private const val MAX_RECONNECTS = 3
+        private const val GO_AWAY_CLOSE_REASON = "goAway refresh"
     }
 }

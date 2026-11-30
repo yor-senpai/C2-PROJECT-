@@ -1,68 +1,81 @@
 package com.c2.companion.skills
 
 import com.c2.companion.memory.KeyValueStore
-import com.c2.companion.model.SkillEntry
+import com.c2.companion.model.C2SkillItem
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
 
 class C2SkillRepository(private val store: KeyValueStore) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json { ignoreUnknownKeys = true }
 
-    fun getSkills(): List<SkillEntry> {
-        val raw = store.getString(KEY_SKILLS) ?: return defaultSkills()
-        return runCatching { json.decodeFromString<List<SkillEntry>>(raw) }.getOrElse { defaultSkills() }
+    fun getSkills(): List<C2SkillItem> {
+        val raw = store.getString(SKILLS_KEY, "[]")
+        return runCatching { json.decodeFromString<List<C2SkillItem>>(raw) }.getOrDefault(emptyList())
     }
 
-    fun addOrUpdateSkill(name: String, description: String, steps: List<String>): SkillEntry {
-        val current = getSkills().toMutableList()
-        val idx = current.indexOfFirst { it.name.equals(name.trim(), ignoreCase = true) }
-        val entry = SkillEntry(
-            id = if (idx >= 0) current[idx].id else "skill_${UUID.randomUUID().toString().take(8)}",
-            name = name.trim(),
-            description = description.trim(),
-            steps = steps.map { it.trim() }.filter { it.isNotEmpty() },
-            enabled = true,
-        )
-        if (idx >= 0) current[idx] = entry else current.add(entry)
-        store.putString(KEY_SKILLS, json.encodeToString(current))
-        return entry
+    fun addOrUpdateSkill(name: String, instruction: String, tools: List<String> = emptyList()): C2SkillItem {
+        val cleanName = name.trim().take(80)
+        val cleanInstruction = instruction.trim().take(1200)
+        require(cleanName.isNotEmpty() && cleanInstruction.isNotEmpty()) {
+            "Skill name and instruction are required."
+        }
+        val list = getSkills().toMutableList()
+        val idx = list.indexOfFirst { it.name.equals(cleanName, ignoreCase = true) }
+        val skill = if (idx >= 0) {
+            list[idx].copy(
+                name = cleanName,
+                instruction = cleanInstruction,
+                tools = tools.map { it.trim() }.filter { it.isNotEmpty() },
+            ).also { list[idx] = it }
+        } else {
+            C2SkillItem(
+                id = UUID.randomUUID().toString(),
+                name = cleanName,
+                instruction = cleanInstruction,
+                tools = tools.map { it.trim() }.filter { it.isNotEmpty() },
+                enabled = true,
+            ).also { list.add(0, it) }
+        }
+        save(list)
+        return skill
     }
 
-    fun toggleSkill(id: String, enabled: Boolean) {
-        val updated = getSkills().map { if (it.id == id) it.copy(enabled = enabled) else it }
-        store.putString(KEY_SKILLS, json.encodeToString(updated))
+    fun toggleSkill(id: String, enabled: Boolean): C2SkillItem? {
+        val list = getSkills().toMutableList()
+        val idx = list.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val updated = list[idx].copy(enabled = enabled)
+        list[idx] = updated
+        save(list)
+        return updated
     }
 
-    fun deleteSkill(id: String) {
-        val updated = getSkills().filterNot { it.id == id }
-        store.putString(KEY_SKILLS, json.encodeToString(updated))
+    fun deleteSkill(id: String): Boolean {
+        val list = getSkills()
+        val filtered = list.filterNot { it.id == id }
+        if (filtered.size == list.size) return false
+        save(filtered)
+        return true
     }
 
     fun buildSkillsPromptBlock(): String {
-        val active = getSkills().filter { it.enabled }
-        if (active.isEmpty()) return ""
-        return active.joinToString("\n") { s ->
-            "- ${s.name}: ${s.description} (Steps: ${s.steps.joinToString(" -> ")})"
-        }
+        val enabled = getSkills().filter { it.enabled }
+        if (enabled.isEmpty()) return ""
+        return buildString {
+            appendLine("## Active User Skills")
+            enabled.take(20).forEach { skill ->
+                val toolNote = if (skill.tools.isNotEmpty()) " (Tools: ${skill.tools.joinToString()})" else ""
+                appendLine("- **${skill.name}**$toolNote: ${skill.instruction}")
+            }
+        }.trim()
     }
 
-    private fun defaultSkills(): List<SkillEntry> = listOf(
-        SkillEntry(
-            id = "skill_open_and_verify",
-            name = "Open & Verify App",
-            description = "Launch an app and verify the foreground window changed.",
-            steps = listOf("lookup_app", "launch_app", "verify_action"),
-        ),
-        SkillEntry(
-            id = "skill_screen_summary",
-            name = "Read Current Screen",
-            description = "Inspect the accessibility tree first; use OCR only if text is missing.",
-            steps = listOf("perceive_screen", "read_screen"),
-        ),
-    )
+    private fun save(skills: List<C2SkillItem>) {
+        store.putString(SKILLS_KEY, json.encodeToString(skills.take(40)))
+    }
 
     companion object {
-        private const val KEY_SKILLS = "c2_skills_json"
+        private const val SKILLS_KEY = "c2_skills_json"
     }
 }

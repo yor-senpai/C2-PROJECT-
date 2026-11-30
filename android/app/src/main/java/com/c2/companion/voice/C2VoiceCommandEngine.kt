@@ -1,108 +1,164 @@
 package com.c2.companion.voice
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.core.content.ContextCompat
 import java.util.Locale
 import java.util.UUID
 
 /**
- * Mode B: Lightweight on-device SpeechRecognizer + TextToSpeech pipeline.
- * Maps Android SpeechRecognizer error codes to clear messages and releases
- * resources immediately when stopped.
+ * Mode B Voice Engine: Android SpeechRecognizer + TextToSpeech with C2 language
+ * mapping (`hinglish`/`hi`/`en`), speech rate tuning, and subtle earcon chimes.
  */
 class C2VoiceCommandEngine(
     private val context: Context,
-    private val onTranscript: (String) -> Unit,
+    private val onRecognizedText: (String) -> Unit,
     private val onListeningChanged: (Boolean) -> Unit,
     private val onSpeakingChanged: (Boolean) -> Unit,
     private val onError: (String) -> Unit,
 ) {
-    private var recognizer: SpeechRecognizer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var pendingUtterance: String? = null
+    private var currentSpeechRate = 1.0f
+    private var currentLanguageCode = "hinglish"
+    private var earconsEnabled = true
 
-    fun startListening(languageTag: String = "en-US") {
+    fun configure(languageCode: String, speechRate: Float, soundEffectsEnabled: Boolean) {
+        currentLanguageCode = languageCode.ifBlank { "hinglish" }
+        currentSpeechRate = speechRate.coerceIn(0.75f, 1.50f)
+        earconsEnabled = soundEffectsEnabled
+        if (ttsReady) {
+            tts?.setSpeechRate(currentSpeechRate)
+            tts?.language = resolveTtsLocale(currentLanguageCode)
+        }
+    }
+
+    fun startListening() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            postError("Microphone permission is required for voice commands.")
+            return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            onError("Speech recognition is unavailable on this device.")
+            postError("Speech recognition service unavailable on this device.")
             return
         }
         stopSpeaking()
         stopListening()
+        playEarcon(ToneGenerator.TONE_PROP_BEEP)
 
-        val sr = SpeechRecognizer.createSpeechRecognizer(context)
-        recognizer = sr
-        sr.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = onListeningChanged(true)
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() = onListeningChanged(false)
-            override fun onError(error: Int) {
-                onListeningChanged(false)
-                onError(mapSpeechError(error))
-            }
-            override fun onResults(results: Bundle?) {
-                onListeningChanged(false)
-                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()?.trim().orEmpty()
-                if (text.isNotEmpty()) onTranscript(text)
-            }
-            override fun onPartialResults(partialResults: Bundle?) {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
+        mainHandler.post {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = onListeningChanged(true)
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = onListeningChanged(false)
+                override fun onError(error: Int) {
+                    onListeningChanged(false)
+                    onError(mapSpeechError(error))
+                }
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                override fun onResults(results: Bundle?) {
+                    onListeningChanged(false)
+                    val text = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                    if (!text.isNullOrEmpty()) {
+                        onRecognizedText(text)
+                    } else {
+                        onError("Didn't catch any speech.")
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolveRecognizerTag(currentLanguageCode))
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            }
+            speechRecognizer = recognizer
+            onListeningChanged(true)
+            recognizer.startListening(intent)
         }
-        sr.startListening(intent)
     }
 
     fun stopListening() {
-        runCatching {
-            recognizer?.stopListening()
-            recognizer?.destroy()
+        mainHandler.post {
+            runCatching {
+                speechRecognizer?.stopListening()
+                speechRecognizer?.destroy()
+            }
+            speechRecognizer = null
+            onListeningChanged(false)
         }
-        recognizer = null
-        onListeningChanged(false)
     }
 
     fun speak(text: String) {
         if (text.isBlank()) return
         if (tts == null) {
+            pendingUtterance = text
             tts = TextToSpeech(context.applicationContext) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
                 if (ttsReady) {
-                    tts?.language = Locale.US
+                    tts?.language = resolveTtsLocale(currentLanguageCode)
+                    tts?.setSpeechRate(currentSpeechRate)
                     tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) = onSpeakingChanged(true)
-                        override fun onDone(utteranceId: String?) = onSpeakingChanged(false)
+                        override fun onStart(utteranceId: String?) {
+                            mainHandler.post { onSpeakingChanged(true) }
+                        }
+
+                        override fun onDone(utteranceId: String?) {
+                            mainHandler.post { onSpeakingChanged(false) }
+                        }
+
                         @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) = onSpeakingChanged(false)
+                        override fun onError(utteranceId: String?) {
+                            mainHandler.post { onSpeakingChanged(false) }
+                        }
                     })
-                    enqueueSpeak(text)
+                    pendingUtterance?.let {
+                        pendingUtterance = null
+                        enqueueSpeak(it)
+                    }
                 }
             }
         } else if (ttsReady) {
             enqueueSpeak(text)
+        } else {
+            pendingUtterance = text
         }
     }
 
     private fun enqueueSpeak(text: String) {
         val id = UUID.randomUUID().toString()
+        tts?.setSpeechRate(currentSpeechRate)
         tts?.speak(text.take(1500), TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
     fun stopSpeaking() {
+        pendingUtterance = null
         runCatching { tts?.stop() }
-        onSpeakingChanged(false)
+        mainHandler.post { onSpeakingChanged(false) }
     }
 
     fun release() {
@@ -113,7 +169,33 @@ class C2VoiceCommandEngine(
         ttsReady = false
     }
 
+    private fun playEarcon(toneType: Int) {
+        if (!earconsEnabled) return
+        runCatching {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
+            tg.startTone(toneType, 90)
+            mainHandler.postDelayed({ runCatching { tg.release() } }, 180L)
+        }
+    }
+
+    private fun postError(msg: String) {
+        playEarcon(ToneGenerator.TONE_PROP_NACK)
+        mainHandler.post { onError(msg) }
+    }
+
     companion object {
+        fun resolveRecognizerTag(languageCode: String): String = when (languageCode.lowercase()) {
+            "hi" -> "hi-IN"
+            "en" -> "en-US"
+            else -> "en-IN"
+        }
+
+        fun resolveTtsLocale(languageCode: String): Locale = when (languageCode.lowercase()) {
+            "hi" -> Locale("hi", "IN")
+            "en" -> Locale.US
+            else -> Locale("en", "IN")
+        }
+
         fun mapSpeechError(code: Int): String = when (code) {
             SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
             SpeechRecognizer.ERROR_CLIENT -> "Speech client error."

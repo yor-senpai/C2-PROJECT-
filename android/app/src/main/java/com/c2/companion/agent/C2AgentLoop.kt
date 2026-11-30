@@ -1,116 +1,194 @@
 package com.c2.companion.agent
 
+import com.c2.companion.accessibility.SecretPatterns
+import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
-import com.c2.companion.model.CompanionStatus
-import com.c2.companion.model.ConfirmationRequest
+import com.c2.companion.model.C2PendingConfirmation
+import com.c2.companion.model.RiskLevel
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tools.C2ToolRegistry
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlin.coroutines.resume
+
+data class AgentStepEvent(
+    val label: String,
+    val detail: String,
+)
+
+data class AgentRunResult(
+    val reply: String,
+    val notice: String? = null,
+    val savedMemories: List<Pair<String, String>> = emptyList(),
+    val usedModel: String? = null,
+)
 
 class C2AgentLoop(
-    private val llm: LlmClient,
-    private val tools: C2ToolRegistry,
+    private val store: C2EncryptedStore,
     private val memoryRepo: C2MemoryRepository,
     private val skillRepo: C2SkillRepository,
+    private val toolRegistry: C2ToolRegistry,
+    private val llmClient: LlmClient = LlmClient(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun runTurn(
-        userInput: String,
-        config: LlmConfig,
-        onStatus: (CompanionStatus, String) -> Unit,
-        onConfirmRequired: (ConfirmationRequest) -> Unit,
-    ): String {
-        val toolCatalog = tools.specs.joinToString("\n") { "- ${it.name}: ${it.description} args=${it.parametersSchema}" }
-        val systemPrompt = C2Personality.buildSystemPrompt(
-            userName = memoryRepo.getUserName(),
-            memoryBlock = memoryRepo.buildMemoryPromptBlock(),
-            skillsBlock = skillRepo.buildSkillsPromptBlock(),
-        ) + "\n\nTools:\n$toolCatalog"
+        userPrompt: String,
+        recentHistory: List<Pair<String, String>>,
+        inlineImageBase64: String? = null,
+        readOnlyMode: Boolean = false,
+        onStep: (AgentStepEvent) -> Unit = {},
+        requestConfirmation: suspend (C2PendingConfirmation) -> Boolean,
+    ): AgentRunResult {
+        val guard = ActionGuard(readOnlyMode = readOnlyMode)
+        guard.resetTurn()
 
-        val conversation = mutableListOf<Pair<String, String>>()
-        memoryRepo.getHistory().takeLast(8).forEach { msg ->
-            if (msg.role == "user" || msg.role == "assistant") {
-                conversation.add(msg.role to msg.text)
-            }
-        }
-        conversation.add("user" to userInput)
+        val systemPrompt = C2Personality.buildSystemPrompt(
+            memoriesBlock = memoryRepo.buildMemoriesPromptBlock(),
+            skillsBlock = skillRepo.buildSkillsPromptBlock(),
+            toolsBlock = toolRegistry.promptDescriptionBlock(),
+            userTitle = store.getUserTitle(),
+            preferredLanguage = store.getPreferredLanguage(),
+        )
+
+        val transcript = recentHistory.takeLast(8).toMutableList()
+        transcript += "user" to userPrompt
+
+        val notices = mutableListOf<String>()
+        val extractedSaved = mutableListOf<Pair<String, String>>()
+        var lastModel: String? = null
 
         for (step in 1..MAX_STEPS) {
-            onStatus(CompanionStatus.THINKING, "Step $step/$MAX_STEPS")
-            val reply = llm.generate(config, systemPrompt, conversation).getOrElse { err ->
-                if (err is CancellationException) throw err
-                onStatus(CompanionStatus.ERROR, err.message ?: "Provider error")
-                return "Error: ${err.message ?: "Provider failed"}"
+            currentCoroutineContext().ensureActive()
+            onStep(AgentStepEvent("Thinking", "Step $step/$MAX_STEPS · querying Gemini"))
+
+            val turnResult = try {
+                llmClient.generate(
+                    primaryKey = store.getPrimaryApiKey(),
+                    backupKey = store.getBackupApiKey(),
+                    activeSlot = store.getActiveKeySlot(),
+                    model = store.getModel(),
+                    fallbackModel = store.getFallbackModel(),
+                    systemInstruction = systemPrompt,
+                    messages = transcript,
+                    inlineImageBase64 = if (step == 1) inlineImageBase64 else null,
+                    onKeyRotated = { newSlot, msg ->
+                        store.setActiveKeySlot(newSlot)
+                        notices += msg
+                    },
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                return AgentRunResult(
+                    reply = "Error: ${SecretPatterns.redact(e.message ?: "Request failed.")}",
+                    notice = notices.distinct().joinToString(" ").ifBlank { null },
+                    usedModel = lastModel,
+                )
             }
 
-            val toolCall = parseToolCall(reply)
+            lastModel = turnResult.usedModel
+            turnResult.notice?.let { notices += it }
+
+            val toolCall = parseToolCall(turnResult.text)
             if (toolCall == null) {
-                onStatus(CompanionStatus.COMPLETED, "Ready")
-                return reply
+                val memoryTags = ReplySanitizer.extractMemoryTags(turnResult.text)
+                for (tag in memoryTags) {
+                    if (!SecretPatterns.containsSecret(tag.value)) {
+                        runCatching {
+                            memoryRepo.upsertMemory("ai_extracted", tag.key, tag.value)
+                            extractedSaved += tag.key to tag.value
+                        }
+                    }
+                }
+                val clean = ReplySanitizer.sanitizeFinalReply(turnResult.text)
+                    .ifBlank { "Done." }
+                return AgentRunResult(
+                    reply = SecretPatterns.redact(clean),
+                    notice = notices.distinct().joinToString(" ").ifBlank { null },
+                    savedMemories = extractedSaved,
+                    usedModel = lastModel,
+                )
             }
 
-            val (toolName, args) = toolCall
-            onStatus(CompanionStatus.EXECUTING_TASK, "Running $toolName")
-            var res = tools.execute(toolName, args, userConfirmed = false)
-            if (res.requiresUserConfirmation) {
-                onStatus(CompanionStatus.WAITING_FOR_PERMISSION, "Confirm $toolName")
-                val approved = askUser(toolName, args.toString(), onConfirmRequired)
-                if (!approved) {
-                    conversation.add("assistant" to reply)
-                    conversation.add("user" to "Tool '$toolName' was denied by user.")
+            val (toolName, arguments) = toolCall
+            val normalizedArgs = arguments.toString()
+            val isWrite = toolRegistry.isWriteTool(toolName, arguments)
+            val risk = toolRegistry.riskFor(toolName, arguments)
+
+            when (val guardDecision = guard.beforeTool(toolName, normalizedArgs, isWrite, risk == RiskLevel.HIGH)) {
+                is ActionGuard.Decision.Block -> {
+                    onStep(AgentStepEvent("Safety Guard", guardDecision.reason))
+                    transcript += "assistant" to turnResult.text
+                    transcript += "user" to "Tool '$toolName' blocked by ActionGuard: ${guardDecision.reason}"
                     continue
                 }
-                onStatus(CompanionStatus.EXECUTING_TASK, "Running $toolName")
-                res = tools.execute(toolName, args, userConfirmed = true)
+                ActionGuard.Decision.Allow -> Unit
             }
 
-            onStatus(CompanionStatus.VERIFYING_ACTION, "Verified $toolName")
-            conversation.add("assistant" to reply)
-            conversation.add("user" to "Tool '$toolName' result (ok=${res.ok}): ${res.output}")
+            if (risk == RiskLevel.HIGH) {
+                onStep(AgentStepEvent("Awaiting Confirmation", "Confirm `$toolName`"))
+                val approved = requestConfirmation(
+                    C2PendingConfirmation(
+                        toolName = toolName,
+                        description = "Allow C2 to run `$toolName`?",
+                        argumentsJson = SecretPatterns.redact(arguments.toString()),
+                        riskLevel = risk,
+                    ),
+                )
+                if (!approved) {
+                    onStep(AgentStepEvent("Cancelled by User", "Skipped `$toolName`"))
+                    transcript += "assistant" to turnResult.text
+                    transcript += "user" to "User denied confirmation for tool '$toolName'. Acknowledge and respect their choice."
+                    continue
+                }
+            }
+
+            onStep(AgentStepEvent("Executing", "$toolName(...)"))
+            val result = toolRegistry.execute(toolName, arguments)
+            onStep(AgentStepEvent(if (result.ok) "Verified" else "Tool Issue", result.summary.take(120)))
+
+            transcript += "assistant" to turnResult.text
+            transcript += "user" to "Tool `$toolName` result (ok=${result.ok}):\n${result.summary}\nContinue or provide your final reply."
         }
 
-        onStatus(CompanionStatus.COMPLETED, "Max steps reached")
-        return "Reached maximum step limit ($MAX_STEPS)."
+        return AgentRunResult(
+            reply = "I reached the maximum 8-step safety limit for this turn. Tell me if you'd like me to continue from here.",
+            notice = notices.distinct().joinToString(" ").ifBlank { null },
+            savedMemories = extractedSaved,
+            usedModel = lastModel,
+        )
     }
 
     internal fun parseToolCall(raw: String): Pair<String, JsonObject>? {
-        val trimmed = raw.trim()
-            .removePrefix("```json")
-            .removePrefix("```")
-            .removeSuffix("```")
-            .trim()
-        if (!trimmed.startsWith("{")) return null
+        val candidate = extractFirstJsonObject(raw) ?: return null
         return runCatching {
-            val obj = json.parseToJsonElement(trimmed).jsonObject
-            val name = obj["tool"]?.jsonPrimitive?.contentOrNull ?: return@runCatching null
-            val args = (obj["arguments"] as? JsonObject) ?: JsonObject(emptyMap())
+            val obj = json.parseToJsonElement(candidate).jsonObject
+            val name = obj["tool"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (name.isEmpty()) return null
+            val args = obj["arguments"] as? JsonObject ?: JsonObject(emptyMap())
             name to args
         }.getOrNull()
     }
 
-    private suspend fun askUser(
-        toolName: String,
-        argsSummary: String,
-        onConfirmRequired: (ConfirmationRequest) -> Unit,
-    ): Boolean = suspendCancellableCoroutine { cont ->
-        onConfirmRequired(
-            ConfirmationRequest(
-                toolName = toolName,
-                reason = "This action modifies device or app state.",
-                argsSummary = argsSummary,
-                onDecision = { approved ->
-                    if (cont.isActive) cont.resume(approved)
-                },
-            ),
-        )
+    private fun extractFirstJsonObject(text: String): String? {
+        val stripped = text.trim()
+            .removePrefix("```json")
+            .removePrefix("```JSON")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = stripped.indexOf('{')
+        val end = stripped.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val slice = stripped.substring(start, end + 1)
+        if (!slice.contains("\"tool\"")) return null
+        return slice
     }
 
     companion object {

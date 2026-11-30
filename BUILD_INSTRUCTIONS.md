@@ -1,8 +1,8 @@
 # Build Instructions
 
 ## GitHub Actions (Recommended)
-Push to `aura-inspired-c2` or trigger **Actions -> Build & Release C2 APK** (`workflow_dispatch`).
-The workflow installs JDK 17 and Android SDK, runs `./gradlew testDebugUnitTest`, builds `app-release.apk`, verifies `app_name=C2` and `applicationId=com.c2.companion`, and attaches the APK to the GitHub Release.
+Push to `aura-feature-integration` or trigger **Actions -> Build & Release C2 APK (AURA Integration)** (`workflow_dispatch`).
+The workflow (`.github/workflows/build-c2-apk.yml`) sets up JDK 17 and Android SDK, runs `./gradlew testDebugUnitTest --no-daemon --stacktrace`, builds `app-release.apk` (`isMinifyEnabled = true`, `isShrinkResources = true`), verifies `application-label:'C2'` and `package: name='com.c2.companion'`, packages `C2-release.apk` and `C2-source-code.zip`, and publishes the GitHub Release on `aura-feature-integration`.
 
 ## Local Build (Linux / macOS / Windows with Android SDK)
 ```bash

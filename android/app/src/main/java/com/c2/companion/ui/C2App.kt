@@ -1,11 +1,18 @@
 package com.c2.companion.ui
 
-import android.app.Activity
-import android.content.Intent
-import android.provider.Settings
-import androidx.compose.foundation.Image
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,37 +21,46 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.WorkOutline
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,262 +68,449 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.c2.companion.C2Application
-import com.c2.companion.R
-import com.c2.companion.accessibility.C2AccessibilityService
+import androidx.core.content.ContextCompat
 import com.c2.companion.agent.C2AgentLoop
 import com.c2.companion.agent.C2Personality
 import com.c2.companion.agent.LlmClient
-import com.c2.companion.agent.LlmConfig
-import com.c2.companion.mcp.C2McpServer
+import com.c2.companion.avatar.C2AvatarInteraction
+import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
-import com.c2.companion.model.AvatarPose
-import com.c2.companion.model.ChatMessage
-import com.c2.companion.model.CompanionStatus
-import com.c2.companion.model.ConfirmationRequest
-import com.c2.companion.model.VoiceMode
+import com.c2.companion.model.C2AvatarState
+import com.c2.companion.model.C2ChatMessage
+import com.c2.companion.model.C2PendingConfirmation
 import com.c2.companion.services.C2ForegroundService
 import com.c2.companion.skills.C2SkillRepository
-import com.c2.companion.tasks.C2BackgroundWorker
 import com.c2.companion.tasks.C2TaskStore
 import com.c2.companion.tools.C2ToolRegistry
 import com.c2.companion.ui.theme.C2Colors
 import com.c2.companion.voice.C2VoiceCommandEngine
 import com.c2.companion.voice.GeminiLiveClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 @Composable
-fun C2App(activity: Activity) {
+fun C2App(
+    store: C2EncryptedStore,
+    onRequestRuntimePermissions: () -> Unit,
+) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val app = C2Application.instance
-    val store = app.store
+    val listState = rememberLazyListState()
+
     val memoryRepo = remember { C2MemoryRepository(store) }
     val skillRepo = remember { C2SkillRepository(store) }
     val taskStore = remember { C2TaskStore(store) }
-    val toolRegistry = remember { C2ToolRegistry(activity.applicationContext) }
-    val mcpServer = remember { C2McpServer(toolRegistry) }
-    val agentLoop = remember { C2AgentLoop(LlmClient(), toolRegistry, memoryRepo, skillRepo) }
+    val llmClient = remember { LlmClient() }
+    val toolRegistry = remember { C2ToolRegistry(context.applicationContext, store, memoryRepo) }
+    val agentLoop = remember { C2AgentLoop(store, memoryRepo, skillRepo, toolRegistry, llmClient) }
 
-    val accConnected by C2AccessibilityService.connected.collectAsState()
-
-    var status by remember { mutableStateOf(CompanionStatus.IDLE) }
-    var statusDetail by remember { mutableStateOf("Ready") }
-    var pose by remember { mutableStateOf(AvatarPose.IDLE) }
-    var voiceMode by remember { mutableStateOf(VoiceMode.VOICE_COMMAND) }
-    var isListening by remember { mutableStateOf(false) }
-    var isSpeaking by remember { mutableStateOf(false) }
-    var activeJob by remember { mutableStateOf<Job?>(null) }
-    var pendingConfirm by remember { mutableStateOf<ConfirmationRequest?>(null) }
-
-    var showSettings by remember { mutableStateOf(false) }
-    var showMemory by remember { mutableStateOf(false) }
-    var showTasks by remember { mutableStateOf(false) }
-
-    var apiKey by remember { mutableStateOf(store.getString("c2_api_key", "").orEmpty()) }
-    var modelName by remember { mutableStateOf(store.getString("c2_model", "gemini-2.5-flash") ?: "gemini-2.5-flash") }
-    var provider by remember { mutableStateOf(store.getString("c2_provider", "gemini") ?: "gemini") }
-    var baseUrl by remember { mutableStateOf(store.getString("c2_base_url", "").orEmpty()) }
-    var mcpEnabled by remember { mutableStateOf(false) }
-
-    var inputText by remember { mutableStateOf("") }
     val messages = remember {
-        mutableStateListOf<ChatMessage>().apply {
+        mutableStateListOf<C2ChatMessage>().apply {
             val saved = memoryRepo.getHistory()
             if (saved.isEmpty()) {
-                add(ChatMessage("welcome", "assistant", "Welcome back, ${memoryRepo.getUserName()}. I am C2, ready when you are."))
+                add(
+                    C2ChatMessage(
+                        id = "welcome",
+                        role = "assistant",
+                        content = "Hi ${store.getUserTitle()}! I'm C2, ready to help on chat, voice, or screen actions.",
+                    ),
+                )
             } else {
-                addAll(saved)
+                saved.forEach {
+                    add(C2ChatMessage(id = it.id, role = it.role, content = it.content, timestampMs = it.timestampMs))
+                }
             }
         }
     }
 
-    fun updateStatus(newStatus: CompanionStatus, detail: String = newStatus.label) {
-        status = newStatus
-        statusDetail = detail
-        pose = when (newStatus) {
-            CompanionStatus.THINKING, CompanionStatus.EXECUTING_TASK, CompanionStatus.VERIFYING_ACTION -> AvatarPose.THINKING
-            CompanionStatus.SPEAKING -> AvatarPose.TALKING
-            CompanionStatus.WAITING_FOR_PERMISSION -> AvatarPose.BOUNDARY
-            CompanionStatus.ERROR -> AvatarPose.UPSET
-            else -> AvatarPose.IDLE
-        }
-    }
+    var inputText by remember { mutableStateOf("") }
+    var attachedImageBase64 by remember { mutableStateOf<String?>(null) }
+    var avatarState by remember { mutableStateOf(C2AvatarState.IDLE) }
+    var caption by remember { mutableStateOf("Ready · C2 Companion") }
+    var isThinking by remember { mutableStateOf(false) }
+    var thinkingElapsedSec by remember { mutableIntStateOf(0) }
+    var isListeningCmd by remember { mutableStateOf(false) }
+    var isLiveActive by remember { mutableStateOf(false) }
+    var isSpeakingTts by remember { mutableStateOf(false) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
 
-    val voiceCmd = remember {
-        C2VoiceCommandEngine(
-            context = activity.applicationContext,
-            onTranscript = { spoken ->
-                inputText = spoken
-            },
-            onListeningChanged = { active ->
-                isListening = active
-                if (active) updateStatus(CompanionStatus.LISTENING, "Listening...")
-                else if (status == CompanionStatus.LISTENING) updateStatus(CompanionStatus.IDLE)
-            },
-            onSpeakingChanged = { speaking ->
-                isSpeaking = speaking
-                if (speaking) updateStatus(CompanionStatus.SPEAKING, "Speaking")
-                else if (status == CompanionStatus.SPEAKING) updateStatus(CompanionStatus.IDLE)
-            },
-            onError = { err ->
-                updateStatus(CompanionStatus.ERROR, err)
-            },
-        )
-    }
+    var showSettings by remember { mutableStateOf(false) }
+    var showMemorySkills by remember { mutableStateOf(false) }
+    var showTasks by remember { mutableStateOf(false) }
+
+    var pendingConfirm by remember { mutableStateOf<C2PendingConfirmation?>(null) }
+    var confirmDeferred by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+
+    var lastBoundaryTapMs by remember { mutableLongStateOf(0L) }
+    var settingsRevision by remember { mutableIntStateOf(0) }
+
+    val videoMode = remember(settingsRevision) { store.getAvatarVideoEnabled() }
+    val touchBounds = remember(settingsRevision) { store.getTouchBoundariesEnabled() }
+    val mcpEnabled = remember(settingsRevision) { store.getMcpEnabled() }
 
     val liveClient = remember {
         GeminiLiveClient(
-            scope = scope,
-            onCaption = { role, text ->
-                val msg = ChatMessage(UUID.randomUUID().toString(), role, text)
-                messages.add(msg)
-                memoryRepo.appendHistory(msg)
-            },
-            onState = { listening, speaking ->
-                isListening = listening
-                isSpeaking = speaking
-                when {
-                    speaking -> updateStatus(CompanionStatus.SPEAKING, "Gemini Live speaking")
-                    listening -> updateStatus(CompanionStatus.LISTENING, "Gemini Live listening")
-                    else -> updateStatus(CompanionStatus.IDLE)
+            context = context.applicationContext,
+            onState = { st -> avatarState = st },
+            onTranscript = { role, text ->
+                if (text.isNotBlank()) {
+                    messages += C2ChatMessage(UUID.randomUUID().toString(), role, text)
+                    memoryRepo.appendHistory(role, text)
                 }
             },
+            onCaption = { cap -> caption = cap },
             onError = { err ->
-                updateStatus(CompanionStatus.ERROR, err)
+                isLiveActive = false
+                avatarState = C2AvatarState.UPSET
+                caption = err
+                messages += C2ChatMessage(UUID.randomUUID().toString(), "system", err, isError = true)
             },
         )
+    }
+
+    val sendTurnRef = remember { mutableStateOf<(String, String?) -> Unit>({ _, _ -> }) }
+
+    val voiceEngine = remember {
+        C2VoiceCommandEngine(
+            context = context.applicationContext,
+            onRecognizedText = { recognized ->
+                val clean = recognized.trim()
+                if (clean.lowercase() in setOf("go to sleep", "c2 go to sleep", "hey c2 go to sleep")) {
+                    liveClient.stop()
+                    isLiveActive = false
+                    C2ForegroundService.stop(context)
+                    avatarState = C2AvatarState.IDLE
+                    caption = "Asleep · Voice & background service stopped."
+                    messages += C2ChatMessage(UUID.randomUUID().toString(), "assistant", "Going to sleep cleanly. Tap Mic anytime to wake me up.")
+                } else {
+                    sendTurnRef.value(clean, null)
+                }
+            },
+            onListeningChanged = { listening ->
+                isListeningCmd = listening
+                if (listening) {
+                    avatarState = C2AvatarState.THINKING
+                    caption = "Listening for voice command..."
+                } else if (!isThinking && !isSpeakingTts && !isLiveActive) {
+                    avatarState = C2AvatarState.IDLE
+                }
+            },
+            onSpeakingChanged = { speaking ->
+                isSpeakingTts = speaking
+                avatarState = if (speaking) C2AvatarState.TALKING else if (isThinking) C2AvatarState.THINKING else C2AvatarState.IDLE
+            },
+            onError = { err ->
+                isListeningCmd = false
+                caption = err
+                avatarState = C2AvatarState.IDLE
+            },
+        ).also {
+            it.configure(
+                store.getPreferredLanguage(),
+                store.getTtsSpeed(),
+                store.getSoundEffectsEnabled(),
+            )
+        }
+    }
+
+    fun sendTurn(rawPrompt: String, imageB64: String? = null) {
+        val text = rawPrompt.trim()
+        if (text.isEmpty() && imageB64 == null) return
+
+        activeJob?.cancel()
+        voiceEngine.stopSpeaking()
+        if (isListeningCmd) voiceEngine.stopListening()
+
+        val displayPrompt = if (imageB64 != null && text.isEmpty()) "Analyze this attached image." else text
+        val abuse = C2AvatarInteraction.analyzeMessage(displayPrompt)
+
+        val userMsg = C2ChatMessage(
+            id = UUID.randomUUID().toString(),
+            role = "user",
+            content = displayPrompt,
+            imagePreviewBase64 = imageB64,
+        )
+        messages += userMsg
+        memoryRepo.appendHistory("user", displayPrompt, userMsg.id)
+        inputText = ""
+        attachedImageBase64 = null
+
+        val priorHistory = messages.dropLast(1).takeLast(8).map { it.role to it.content }
+        isThinking = true
+        thinkingElapsedSec = 0
+        avatarState = if (abuse.isAbusive) C2AvatarState.UPSET else C2AvatarState.THINKING
+        caption = if (abuse.isAbusive) (abuse.reactionMessage ?: "Please be kind...") else "Thinking..."
+
+        activeJob = scope.launch {
+            try {
+                val res = agentLoop.runTurn(
+                    userPrompt = displayPrompt,
+                    recentHistory = priorHistory,
+                    inlineImageBase64 = imageB64,
+                    onStep = { step ->
+                        caption = "${step.label}: ${step.detail}"
+                    },
+                    requestConfirmation = { req ->
+                        val def = CompletableDeferred<Boolean>()
+                        confirmDeferred = def
+                        pendingConfirm = req
+                        def.await()
+                    },
+                )
+
+                val noticePrefix = res.notice?.let { "[$it]\n" }.orEmpty()
+                val fullReply = noticePrefix + res.reply
+                val isErr = res.reply.startsWith("Error:")
+                messages += C2ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = "assistant",
+                    content = fullReply,
+                    isError = isErr,
+                    sourcePrompt = if (isErr) displayPrompt else null,
+                )
+                memoryRepo.appendHistory("assistant", fullReply)
+
+                if (res.savedMemories.isNotEmpty()) {
+                    val savedNames = res.savedMemories.joinToString { it.first }
+                    caption = "Remembered: $savedNames"
+                } else {
+                    caption = if (isErr) "Failed — tap Retry" else "Ready"
+                }
+
+                avatarState = when {
+                    isErr -> C2AvatarState.UPSET
+                    abuse.isAbusive -> C2AvatarState.UPSET
+                    else -> C2AvatarState.IDLE
+                }
+
+                if (!isErr && !isLiveActive) {
+                    voiceEngine.speak(res.reply)
+                }
+            } catch (_: CancellationException) {
+                avatarState = C2AvatarState.IDLE
+                caption = "Cancelled · Ready"
+                messages += C2ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = "assistant",
+                    content = "Request cancelled cleanly.",
+                    isCancelled = true,
+                    sourcePrompt = displayPrompt,
+                )
+            } finally {
+                isThinking = false
+                confirmDeferred = null
+                pendingConfirm = null
+                activeJob = null
+            }
+        }
+    }
+    sendTurnRef.value = { prompt, img -> sendTurn(prompt, img) }
+
+    val galleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val b64 = withContext(Dispatchers.IO) { encodeScaledJpegBase64(context, uri, maxDimPx = 768) }
+                if (b64 != null) {
+                    attachedImageBase64 = b64
+                    caption = "Photo attached (downscaled for fast 2 GB RAM analysis)."
+                } else {
+                    caption = "Could not load selected image."
+                }
+            }
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) {
+            caption = "Microphone permission denied. Grant it in Settings -> Apps -> C2."
+        }
+    }
+
+    LaunchedEffect(isThinking) {
+        if (!isThinking) return@LaunchedEffect
+        while (isThinking) {
+            delay(1000L)
+            thinkingElapsedSec++
+        }
+    }
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            voiceCmd.release()
+            activeJob?.cancel()
             liveClient.stop()
-            mcpServer.stop()
+            voiceEngine.release()
         }
     }
 
-    fun sendUserMessage(text: String) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return
-        activeJob?.cancel()
-        voiceCmd.stopSpeaking()
-
-        val userMsg = ChatMessage(UUID.randomUUID().toString(), "user", clean)
-        messages.add(userMsg)
-        memoryRepo.appendHistory(userMsg)
-        inputText = ""
-
-        val cfg = LlmConfig(provider = provider, apiKey = apiKey, model = modelName, baseUrl = baseUrl)
-        activeJob = scope.launch {
-            C2ForegroundService.start(activity, "Thinking: ${clean.take(40)}")
-            val reply = agentLoop.runTurn(
-                userInput = clean,
-                config = cfg,
-                onStatus = { st, detail -> updateStatus(st, detail) },
-                onConfirmRequired = { req -> pendingConfirm = req },
-            )
-            val botMsg = ChatMessage(UUID.randomUUID().toString(), "assistant", reply, isError = reply.startsWith("Error:"))
-            messages.add(botMsg)
-            memoryRepo.appendHistory(botMsg)
-            C2ForegroundService.stop(activity)
-            if (!botMsg.isError && voiceMode == VoiceMode.VOICE_COMMAND) {
-                voiceCmd.speak(reply)
-            }
+    fun ensureMicPermissionOrPrompt(): Boolean {
+        val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!ok) {
+            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
+        return ok
+    }
+
+    fun toggleLiveVoice() {
+        if (isLiveActive) {
+            liveClient.stop()
+            isLiveActive = false
+            C2ForegroundService.stop(context)
+            caption = "Live voice ended."
+            return
+        }
+        if (!ensureMicPermissionOrPrompt()) return
+        val key = store.getApiKey()
+        if (key.isBlank()) {
+            showSettings = true
+            caption = "Add your Gemini API key in Settings first."
+            return
+        }
+        voiceEngine.stopListening()
+        voiceEngine.stopSpeaking()
+        val sys = C2Personality.buildSystemPrompt(
+            memoriesBlock = memoryRepo.buildMemoriesPromptBlock(),
+            skillsBlock = skillRepo.buildSkillsPromptBlock(),
+            toolsBlock = toolRegistry.promptDescriptionBlock(),
+            userTitle = store.getUserTitle(),
+            preferredLanguage = store.getPreferredLanguage(),
+        )
+        C2ForegroundService.start(context, "Gemini Live session active", withMic = true, startMcp = mcpEnabled)
+        isLiveActive = true
+        liveClient.start(
+            apiKey = key,
+            systemInstruction = sys,
+            model = store.getLiveModel(),
+            voiceName = store.getLiveVoice(),
+        )
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF1A0E2E), C2Colors.VoidBg))),
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(C2Colors.VoidBg, Color(0xFF1A0F2E), C2Colors.VoidBg),
+                ),
+            )
+            .statusBarsPadding()
+            .imePadding(),
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-            // Top bar
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            // Top Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column {
-                    Text("C2", color = C2Colors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.weight(1f)) {
                     Text(
-                        "${status.label} • ${if (accConnected) "Screen Control ON" else "Screen Control OFF"}",
-                        color = if (status == CompanionStatus.ERROR) C2Colors.StatusError else C2Colors.TextMuted,
-                        fontSize = 12.sp,
+                        text = "C2",
+                        color = C2Colors.TextPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = buildString {
+                            append(store.getModel())
+                            if (isLiveActive) append(" · LIVE")
+                            if (mcpEnabled) append(" · MCP")
+                        },
+                        color = C2Colors.AccentViolet,
+                        fontSize = 11.sp,
                     )
                 }
-                Row {
-                    IconButton(onClick = { showMemory = true }) {
-                        Icon(Icons.Default.Memory, contentDescription = "Memory & Skills", tint = C2Colors.AccentViolet)
+
+                if (isSpeakingTts || isLiveActive) {
+                    IconButton(onClick = {
+                        voiceEngine.stopSpeaking()
+                        if (isLiveActive) liveClient.interruptPlayback()
+                    }) {
+                        Icon(Icons.Default.Stop, "Interrupt speech", tint = C2Colors.StatusWarning)
                     }
-                    IconButton(onClick = { showTasks = true }) {
-                        Icon(Icons.Default.WorkOutline, contentDescription = "Background Tasks", tint = C2Colors.AccentViolet)
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings", tint = C2Colors.AccentViolet)
-                    }
+                }
+                IconButton(onClick = { showMemorySkills = true }) {
+                    Icon(Icons.Default.Memory, "Memories & Skills", tint = C2Colors.AccentViolet)
+                }
+                IconButton(onClick = { showTasks = true }) {
+                    Icon(Icons.Default.Schedule, "Background Tasks", tint = C2Colors.AccentViolet)
+                }
+                IconButton(onClick = { showSettings = true }) {
+                    Icon(Icons.Default.Settings, "Settings", tint = C2Colors.TextPrimary)
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // C2 Avatar & Voice Mode Header (Glassmorphism Card)
+            // Avatar Stage
+            C2AvatarCard(
+                avatarState = avatarState,
+                caption = if (isThinking) "$caption (${thinkingElapsedSec}s)" else caption,
+                videoModeEnabled = videoMode,
+                touchBoundariesEnabled = touchBounds,
+                onBoundaryTouched = { zone ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastBoundaryTapMs > 2500L) {
+                        lastBoundaryTapMs = now
+                        avatarState = C2AvatarState.BOUNDARY
+                        val warn = "Personal boundary respected (${zone.label}). Please ask before poking there, ${store.getUserTitle()}."
+                        caption = warn
+                        voiceEngine.speak(warn)
+                        scope.launch {
+                            delay(4000L)
+                            if (!isThinking && !isSpeakingTts) avatarState = C2AvatarState.IDLE
+                        }
+                    }
+                },
+            )
+
+            // Quick Action Chips
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(C2Colors.GlassSurface)
-                    .border(1.dp, C2Colors.GlassBorder, RoundedCornerShape(20.dp))
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val poseRes = when (pose) {
-                    AvatarPose.IDLE -> R.drawable.c2_idle_pose
-                    AvatarPose.THINKING -> R.drawable.c2_thinking_pose
-                    AvatarPose.TALKING -> R.drawable.c2_talking_pose
-                    AvatarPose.UPSET -> R.drawable.c2_upset_pose
-                    AvatarPose.BOUNDARY -> R.drawable.c2_boundary_pose
-                }
-                Image(
-                    painter = painterResource(poseRes),
-                    contentDescription = "C2 Avatar",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(68.dp).clip(CircleShape).border(2.dp, C2Colors.PrimaryPurple, CircleShape),
+                val quickPrompts = listOf(
+                    "Read Screen" to "Read the current screen using read_screen and summarize what is visible.",
+                    "Device Status" to "Check battery, RAM, and network status using get_device_status.",
+                    "Notifications" to "Read recent notifications using read_notifications.",
+                    "Open YouTube" to "Launch YouTube.",
                 )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(statusDetail, color = C2Colors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VoiceMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = voiceMode == mode,
-                                onClick = {
-                                    liveClient.stop()
-                                    voiceCmd.stopListening()
-                                    voiceMode = mode
-                                },
-                                label = { Text(mode.label, fontSize = 11.sp) },
-                            )
-                        }
-                    }
+                quickPrompts.forEach { (chipLabel, prompt) ->
+                    AssistChip(
+                        onClick = { sendTurn(prompt) },
+                        label = { Text(chipLabel, fontSize = 11.sp, color = C2Colors.TextPrimary) },
+                        colors = AssistChipDefaults.assistChipColors(containerColor = C2Colors.GlassSurface),
+                        border = BorderStroke(1.dp, C2Colors.GlassBorder),
+                    )
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
             // Chat History
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -318,233 +521,228 @@ fun C2App(activity: Activity) {
                         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
                     ) {
                         Surface(
-                            color = if (isUser) C2Colors.PrimaryPurple else C2Colors.GlassSurface,
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.border(
-                                1.dp,
-                                if (msg.isError) C2Colors.StatusError else C2Colors.GlassBorder,
-                                RoundedCornerShape(16.dp),
-                            ),
+                            color = when {
+                                msg.isError -> Color(0x55EF4444)
+                                isUser -> C2Colors.PrimaryPurple.copy(alpha = 0.85f)
+                                else -> C2Colors.GlassSurface
+                            },
+                            border = BorderStroke(1.dp, C2Colors.GlassBorder),
+                            modifier = Modifier.fillMaxWidth(0.90f),
                         ) {
-                            Text(
-                                text = msg.text,
-                                color = C2Colors.TextPrimary,
-                                fontSize = 14.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            )
+                            Column(modifier = Modifier.padding(11.dp)) {
+                                if (msg.imagePreviewBase64 != null) {
+                                    Text("[Attached Photo]", color = C2Colors.AccentViolet, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.height(3.dp))
+                                }
+                                Text(
+                                    text = msg.content,
+                                    color = C2Colors.TextPrimary,
+                                    fontSize = 14.sp,
+                                    lineHeight = 19.sp,
+                                )
+                                if (!isUser && (msg.sourcePrompt != null || (!msg.isError && !msg.isCancelled))) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (msg.sourcePrompt != null) {
+                                            TextButton(
+                                                onClick = { sendTurn(msg.sourcePrompt) },
+                                            ) {
+                                                Icon(Icons.Default.Refresh, "Retry", modifier = Modifier.size(15.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Retry", fontSize = 12.sp)
+                                            }
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.VolumeUp,
+                                                contentDescription = "Speak reply",
+                                                tint = C2Colors.AccentViolet,
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .clickable { voiceEngine.speak(msg.content) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            // Attachment indicator pill
+            if (attachedImageBase64 != null) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = C2Colors.GlassSurface,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("1 photo attached", color = C2Colors.AccentViolet, fontSize = 12.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            Icons.Default.Close,
+                            "Remove photo",
+                            tint = C2Colors.TextPrimary,
+                            modifier = Modifier.size(16.dp).clickable { attachedImageBase64 = null },
+                        )
+                    }
+                }
+            }
 
-            // Input & Voice Controls
+            // Composer Row
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                IconButton(
+                IconButton(onClick = { galleryPicker.launch("image/*") }) {
+                    Icon(Icons.Default.AddPhotoAlternate, "Attach photo", tint = C2Colors.AccentViolet)
+                }
+
+                FilledIconButton(
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = if (isLiveActive) C2Colors.StatusSuccess else C2Colors.GlassSurface,
+                    ),
+                    onClick = { toggleLiveVoice() },
+                ) {
+                    Icon(Icons.Default.GraphicEq, "Gemini Live", tint = Color.White)
+                }
+
+                FilledIconButton(
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = if (isListeningCmd) C2Colors.StatusWarning else C2Colors.GlassSurface,
+                    ),
                     onClick = {
-                        activeJob?.cancel()
-                        if (voiceMode == VoiceMode.GEMINI_LIVE) {
-                            if (liveClient.isRunning) {
+                        if (isListeningCmd) {
+                            voiceEngine.stopListening()
+                        } else if (ensureMicPermissionOrPrompt()) {
+                            if (isLiveActive) {
                                 liveClient.stop()
-                                C2ForegroundService.stop(activity)
-                            } else {
-                                C2ForegroundService.start(activity, "Gemini Live active")
-                                liveClient.start(
-                                    apiKey = apiKey,
-                                    systemPrompt = C2Personality.buildSystemPrompt(
-                                        memoryRepo.getUserName(),
-                                        memoryRepo.buildMemoryPromptBlock(),
-                                        skillRepo.buildSkillsPromptBlock(),
-                                    ),
-                                )
+                                isLiveActive = false
                             }
-                        } else {
-                            if (isListening) voiceCmd.stopListening() else voiceCmd.startListening()
+                            voiceEngine.startListening()
                         }
                     },
                 ) {
-                    Icon(
-                        imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
-                        contentDescription = "Voice",
-                        tint = if (isListening) C2Colors.StatusError else C2Colors.AccentViolet,
-                    )
+                    Icon(if (isListeningCmd) Icons.Default.MicOff else Icons.Default.Mic, "Voice Command", tint = Color.White)
                 }
 
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("Ask C2...", color = C2Colors.TextMuted) },
+                    placeholder = { Text("Message C2...", fontSize = 13.sp, color = C2Colors.TextMuted) },
+                    maxLines = 3,
                     modifier = Modifier.weight(1f),
-                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = C2Colors.AccentViolet,
+                        unfocusedBorderColor = C2Colors.GlassBorder,
+                        focusedTextColor = C2Colors.TextPrimary,
+                        unfocusedTextColor = C2Colors.TextPrimary,
+                    ),
                 )
 
-                if (activeJob?.isActive == true) {
-                    IconButton(onClick = {
-                        activeJob?.cancel()
-                        updateStatus(CompanionStatus.PAUSED, "Cancelled")
-                        C2ForegroundService.stop(activity)
-                    }) {
-                        Icon(Icons.Default.Close, contentDescription = "Cancel", tint = C2Colors.StatusError)
-                    }
-                } else {
-                    IconButton(onClick = { sendUserMessage(inputText) }) {
-                        Icon(Icons.Default.Send, contentDescription = "Send", tint = C2Colors.AccentViolet)
-                    }
+                FilledIconButton(
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = if (isThinking) C2Colors.StatusError else C2Colors.PrimaryPurple,
+                    ),
+                    onClick = {
+                        if (isThinking) {
+                            activeJob?.cancel()
+                        } else {
+                            sendTurn(inputText, attachedImageBase64)
+                        }
+                    },
+                ) {
+                    Icon(
+                        imageVector = if (isThinking) Icons.Default.Close else Icons.AutoMirrored.Filled.Send,
+                        contentDescription = if (isThinking) "Cancel" else "Send",
+                        tint = Color.White,
+                    )
                 }
             }
         }
     }
 
-    // Confirmation Dialog for HIGH-risk tools
-    pendingConfirm?.let { req ->
-        AlertDialog(
-            onDismissRequest = {
-                req.onDecision(false)
-                pendingConfirm = null
-            },
-            title = { Text("Confirm ${req.toolName}") },
-            text = { Text("${req.reason}\n\nArgs: ${req.argsSummary}") },
-            confirmButton = {
-                Button(onClick = {
-                    req.onDecision(true)
-                    pendingConfirm = null
-                }) { Text("Allow") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    req.onDecision(false)
-                    pendingConfirm = null
-                }) { Text("Deny") }
-            },
-        )
-    }
-
-    // Settings Dialog
     if (showSettings) {
-        AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("C2 Settings") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it },
-                        label = { Text("Gemini / Provider API Key") },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = modelName,
-                        onValueChange = { modelName = it },
-                        label = { Text("Model (e.g. gemini-2.5-flash)") },
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = provider,
-                        onValueChange = { provider = it },
-                        label = { Text("Provider (gemini | openai_compat)") },
-                        singleLine = true,
-                    )
-                    if (provider == "openai_compat") {
-                        OutlinedTextField(
-                            value = baseUrl,
-                            onValueChange = { baseUrl = it },
-                            label = { Text("Base URL") },
-                            singleLine = true,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text("Local MCP Server (127.0.0.1:8765)")
-                        Switch(
-                            checked = mcpEnabled,
-                            onCheckedChange = { on ->
-                                mcpEnabled = on
-                                if (on) mcpServer.start(scope) else mcpServer.stop()
-                            },
-                        )
-                    }
-                    if (mcpEnabled) {
-                        Text("Pairing Token: ${mcpServer.pairingToken}", fontSize = 11.sp, color = C2Colors.TextMuted)
-                    }
-                    OutlinedButton(onClick = {
-                        activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }) {
-                        Text(if (accConnected) "Accessibility: Enabled" else "Enable Screen Control")
-                    }
+        C2SettingsDialog(
+            store = store,
+            llmClient = llmClient,
+            onDismiss = { showSettings = false },
+            onSaved = {
+                settingsRevision++
+                voiceEngine.configure(
+                    store.getPreferredLanguage(),
+                    store.getTtsSpeed(),
+                    store.getSoundEffectsEnabled(),
+                )
+                if (store.getMcpEnabled()) {
+                    C2ForegroundService.start(context, "C2 Local MCP Active", withMic = false, startMcp = true)
+                } else {
+                    C2ForegroundService.start(context, "C2 Companion Active", withMic = false, startMcp = false)
                 }
+                caption = "Settings saved."
             },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = C2Colors.PrimaryPurple),
-                    onClick = {
-                        store.putString("c2_api_key", apiKey.trim())
-                        store.putString("c2_model", modelName.trim())
-                        store.putString("c2_provider", provider.trim())
-                        store.putString("c2_base_url", baseUrl.trim())
-                        showSettings = false
-                    },
-                ) { Text("Save") }
-            },
+            onRequestMicAndNotif = onRequestRuntimePermissions,
         )
     }
 
-    // Memory & Skills Dialog
-    if (showMemory) {
-        var newMemKey by remember { mutableStateOf("") }
-        var newMemVal by remember { mutableStateOf("") }
-        val mems = remember(showMemory) { memoryRepo.getMemories() }
-        val skills = remember(showMemory) { skillRepo.getSkills() }
-        AlertDialog(
-            onDismissRequest = { showMemory = false },
-            title = { Text("Memory & Skills (${mems.size} / ${skills.size})") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    mems.take(5).forEach { m ->
-                        Text("• ${m.key}: ${m.value}", fontSize = 12.sp)
-                    }
-                    OutlinedTextField(value = newMemKey, onValueChange = { newMemKey = it }, label = { Text("Key") }, singleLine = true)
-                    OutlinedTextField(value = newMemVal, onValueChange = { newMemVal = it }, label = { Text("Value") }, singleLine = true)
-                    Button(onClick = {
-                        if (newMemKey.isNotBlank() && newMemVal.isNotBlank()) {
-                            memoryRepo.upsertMemory("long_term", newMemKey, newMemVal)
-                            newMemKey = ""
-                            newMemVal = ""
-                            showMemory = false
-                        }
-                    }) { Text("Save Memory") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showMemory = false }) { Text("Close") } },
+    if (showMemorySkills) {
+        C2MemorySkillsDialog(
+            store = store,
+            memoryRepo = memoryRepo,
+            skillRepo = skillRepo,
+            onDismiss = { showMemorySkills = false },
+            onStatusToast = { caption = it },
         )
     }
 
-    // Background Tasks Dialog
     if (showTasks) {
-        var bgGoal by remember { mutableStateOf("") }
-        val tasks = remember(showTasks) { taskStore.getTasks() }
-        AlertDialog(
-            onDismissRequest = { showTasks = false },
-            title = { Text("Background Tasks (${tasks.size})") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tasks.take(5).forEach { t ->
-                        Text("• [${t.status}] ${t.goal.take(40)} (${t.progressPercent}%)", fontSize = 12.sp)
-                    }
-                    OutlinedTextField(value = bgGoal, onValueChange = { bgGoal = it }, label = { Text("Queue Background Goal") }, singleLine = true)
-                    Button(onClick = {
-                        if (bgGoal.isNotBlank()) {
-                            val t = taskStore.createTask(bgGoal)
-                            C2BackgroundWorker.enqueue(activity.applicationContext, t.id, t.goal)
-                            bgGoal = ""
-                            showTasks = false
-                        }
-                    }) { Text("Queue with WorkManager") }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showTasks = false }) { Text("Close") } },
+        C2TasksDialog(
+            taskStore = taskStore,
+            onDismiss = { showTasks = false },
         )
     }
+
+    pendingConfirm?.let { req ->
+        C2ConfirmActionDialog(
+            pending = req,
+            onResolve = { approved ->
+                pendingConfirm = null
+                confirmDeferred?.complete(approved)
+                confirmDeferred = null
+            },
+        )
+    }
+}
+
+private fun encodeScaledJpegBase64(context: Context, uri: Uri, maxDimPx: Int): String? {
+    return runCatching {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        }
+        var sample = 1
+        while (boundsOpts.outWidth / sample > maxDimPx || boundsOpts.outHeight / sample > maxDimPx) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 72, out)
+        if (!bmp.isRecycled) bmp.recycle()
+        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }.getOrNull()
 }

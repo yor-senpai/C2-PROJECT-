@@ -13,8 +13,8 @@ android {
         applicationId = "com.c2.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "4.0.0-aura-c2"
+        versionCode = 13
+        versionName = "4.1.0-aura-c2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -23,6 +23,7 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+        resourceConfigurations += listOf("en", "hi")
     }
 
     buildTypes {
@@ -51,6 +52,9 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
     packaging {
         resources {

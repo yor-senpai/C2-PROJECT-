@@ -1,16 +1,16 @@
-name: Build & Release C2 APK
+name: Build & Release C2 APK (AURA Integration)
 
 on:
   push:
     branches:
-      - aura-inspired-c2
+      - aura-feature-integration
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build-and-release:
+  build-test-release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -25,55 +25,104 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run unit tests
+      - name: Run unit tests & summarize XML results
         working-directory: android
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace
+          python3 - << 'PY'
+          import glob, xml.etree.ElementTree as ET
+          total = failed = skipped = 0
+          for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")):
+              root = ET.parse(path).getroot()
+              tests = int(root.attrib.get("tests", 0))
+              failures = int(root.attrib.get("failures", 0))
+              errors = int(root.attrib.get("errors", 0))
+              skips = int(root.attrib.get("skipped", 0))
+              total += tests; failed += failures + errors; skipped += skips
+              for tc in root.findall("testcase"):
+                  status = "PASS"
+                  if tc.find("failure") is not None or tc.find("error") is not None:
+                      status = "FAIL"
+                  elif tc.find("skipped") is not None:
+                      status = "SKIP"
+                  print(f"[{status}] {tc.attrib.get('classname')}.{tc.attrib.get('name')} ({tc.attrib.get('time')}s)")
+          print(f"SUMMARY: total={total}, failed={failed}, skipped={skipped}")
+          assert failed == 0 and total > 0
+          PY
 
       - name: Build Release APK
         working-directory: android
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Verify APK metadata and SHA-256
+      - name: Verify APK metadata, package zip & SHA-256
         id: verify
         run: |
           APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           test -s "$APK_PATH"
-          cp "$APK_PATH" C2-v4.0.0-aura-c2.apk
-          SHA=$(sha256sum C2-v4.0.0-aura-c2.apk | awk '{print $1}')
-          SIZE=$(ls -lh C2-v4.0.0-aura-c2.apk | awk '{print $5}')
+          cp "$APK_PATH" C2-release.apk
+          SHA=$(sha256sum C2-release.apk | awk '{print $1}')
+          BYTES=$(stat -c%s C2-release.apk)
+          SIZE=$(ls -lh C2-release.apk | awk '{print $5}')
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
-          BADGING=$("$AAPT2" dump badging C2-v4.0.0-aura-c2.apk)
+          BADGING=$("$AAPT2" dump badging C2-release.apk)
           echo "$BADGING" | grep -q "package: name='com.c2.companion'"
           echo "$BADGING" | grep -q "application-label:'C2'"
-          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
-          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
-          echo "APK verified: C2-v4.0.0-aura-c2.apk ($SIZE, sha256=$SHA)"
 
-      - name: Upload APK artifact
+          zip -r C2-source-code.zip . \
+            -x ".git/*" \
+            -x "android/build/*" \
+            -x "android/app/build/*" \
+            -x "android/.gradle/*" \
+            -x "c2-web/node_modules/*" \
+            -x "*.apk" \
+            -x "c2-personal-ai-agent-oct-4-2026-3-10-45-pm.zip"
+          SRC_SHA=$(sha256sum C2-source-code.zip | awk '{print $1}')
+
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "bytes=$BYTES" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "src_sha256=$SRC_SHA" >> "$GITHUB_OUTPUT"
+          echo "APK verified: C2-release.apk ($SIZE / $BYTES bytes, sha256=$SHA)"
+          echo "Source zip verified: C2-source-code.zip (sha256=$SRC_SHA)"
+
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: C2-v4.0.0-aura-c2-APK
-          path: C2-v4.0.0-aura-c2.apk
+          name: C2-release-bundle
+          path: |
+            C2-release.apk
+            C2-source-code.zip
 
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release on aura-feature-integration
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.0.0-aura-c2
-          target_commitish: aura-inspired-c2
-          name: C2 v4.0.0 (AURA-inspired Native Kotlin)
+          tag_name: v4.1.0-aura-c2
+          target_commitish: aura-feature-integration
+          name: C2 v4.1.0 (AURA Feature Integration)
           prerelease: false
           body: |
-            ## C2 v4.0.0 — AURA-inspired Native Kotlin Android Companion
+            ## C2 v4.1.0 — AURA Feature Integration Release
 
             - **Application Name**: `C2`
             - **Package ID**: `com.c2.companion`
-            - **APK Size**: ${{ steps.verify.outputs.size }}
-            - **SHA-256**: `${{ steps.verify.outputs.sha256 }}`
+            - **APK Size**: ${{ steps.verify.outputs.size }} (`${{ steps.verify.outputs.bytes }}` bytes)
+            - **APK SHA-256**: `${{ steps.verify.outputs.sha256 }}`
+            - **Source Archive SHA-256**: `${{ steps.verify.outputs.src_sha256 }}`
             - **Tests**: `./gradlew testDebugUnitTest` passed on `ubuntu-latest`
+            - **Branch**: `aura-feature-integration` (`main` untouched)
             - **License**: GNU AGPL-3.0 (`LICENSE`, `LICENSE-EXCEPTION.md`, `AURA_ATTRIBUTION.md`, `THIRD_PARTY_NOTICES.md`)
           files: |
-            C2-v4.0.0-aura-c2.apk
+            C2-release.apk
+            C2-source-code.zip
             LICENSE
             LICENSE-EXCEPTION.md
             AURA_ATTRIBUTION.md
             THIRD_PARTY_NOTICES.md
+            AURA_ARCHITECTURE_REPORT.md
+            AURA_VOICE_PIPELINE.md
+            AURA_BACKGROUND_SERVICES.md
+            AURA_ANDROID_INTEGRATION.md
+            AURA_PERFORMANCE_REPORT.md
+            AURA_VS_C2_COMPARISON.md
+            C2_TEST_REPORT.md
+            C2_PERFORMANCE_REPORT.md
