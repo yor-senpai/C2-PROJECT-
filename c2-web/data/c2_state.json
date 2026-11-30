@@ -1,0 +1,179 @@
+{
+  "memory": {
+    "users": [
+      {
+        "id": "user_default",
+        "displayName": "Senpai",
+        "preferredLanguage": "Hinglish",
+        "createdAt": "2026-09-01T10:00:00.000Z",
+        "preferredName": "Master",
+        "isFirstLogin": false,
+        "lastLoginAt": "2026-09-09T16:22:04.104Z"
+      },
+      {
+        "id": "user_alex",
+        "displayName": "Alex Rivers",
+        "preferredLanguage": "English",
+        "createdAt": "2026-09-02T12:30:00.000Z",
+        "preferredName": "Master",
+        "isFirstLogin": false,
+        "lastLoginAt": "2026-09-09T16:22:04.105Z"
+      },
+      {
+        "id": "usr_mtub3ojs_rp6b",
+        "email": "sangeetaparmesh85@gmail.com",
+        "displayName": "Master Vivek",
+        "preferredName": "Master Vivek",
+        "preferredLanguage": "English",
+        "isFirstLogin": true,
+        "lastLoginAt": "2026-09-09T16:22:10.696Z",
+        "createdAt": "2026-09-09T16:22:10.696Z"
+      }
+    ],
+    "memories": [
+      {
+        "id": "mem_1",
+        "userId": "user_default",
+        "category": "profile",
+        "key": "preferred_name",
+        "value": "Senpai",
+        "createdAt": "2026-09-01T10:05:00.000Z",
+        "updatedAt": "2026-09-01T10:05:00.000Z"
+      },
+      {
+        "id": "mem_2",
+        "userId": "user_default",
+        "category": "profile",
+        "key": "preferred_language",
+        "value": "Hinglish",
+        "createdAt": "2026-09-01T10:05:00.000Z",
+        "updatedAt": "2026-09-01T10:05:00.000Z"
+      },
+      {
+        "id": "mem_3",
+        "userId": "user_default",
+        "category": "preference",
+        "key": "browser",
+        "value": "Chrome",
+        "createdAt": "2026-09-02T14:10:00.000Z",
+        "updatedAt": "2026-09-02T14:10:00.000Z"
+      },
+      {
+        "id": "mem_4",
+        "userId": "user_default",
+        "category": "preference",
+        "key": "music_app",
+        "value": "Spotify",
+        "createdAt": "2026-09-03T09:20:00.000Z",
+        "updatedAt": "2026-09-03T09:20:00.000Z"
+      },
+      {
+        "id": "mem_5",
+        "userId": "user_default",
+        "category": "long_term",
+        "key": "workout_routine",
+        "value": "Focuses on 20-minute calisthenics and push-up exercises",
+        "createdAt": "2026-09-04T16:45:00.000Z",
+        "updatedAt": "2026-09-04T16:45:00.000Z"
+      },
+      {
+        "id": "mem_6",
+        "userId": "user_alex",
+        "category": "profile",
+        "key": "preferred_name",
+        "value": "Alex",
+        "createdAt": "2026-09-02T12:35:00.000Z",
+        "updatedAt": "2026-09-02T12:35:00.000Z"
+      },
+      {
+        "id": "mem_7",
+        "userId": "user_alex",
+        "category": "profile",
+        "key": "preferred_language",
+        "value": "English",
+        "createdAt": "2026-09-02T12:35:00.000Z",
+        "updatedAt": "2026-09-02T12:35:00.000Z"
+      },
+      {
+        "id": "mem_mtub3ojtxd6r",
+        "userId": "usr_mtub3ojs_rp6b",
+        "category": "profile",
+        "key": "preferred_name",
+        "value": "Master Vivek",
+        "createdAt": "2026-09-09T16:22:10.697Z",
+        "updatedAt": "2026-09-09T16:22:13.514Z"
+      },
+      {
+        "id": "mem_mtub3ojtgtsn",
+        "userId": "usr_mtub3ojs_rp6b",
+        "category": "profile",
+        "key": "preferred_language",
+        "value": "English",
+        "createdAt": "2026-09-09T16:22:10.697Z",
+        "updatedAt": "2026-09-09T16:22:10.697Z"
+      },
+      {
+        "id": "mem_mu2fadsbilh6",
+        "userId": "user_default",
+        "category": "preference",
+        "key": "user_preference",
+        "value": "Remember that my favorite drink is Iced Matcha",
+        "createdAt": "2026-09-15T08:41:31.211Z",
+        "updatedAt": "2026-09-15T08:44:43.595Z"
+      }
+    ],
+    "memoryEnabled": true
+  },
+  "android": {
+    "currentApp": "YouTube",
+    "currentScreenTitle": "YouTube Main Screen",
+    "activeInputQuery": "",
+    "mediaState": {
+      "isPlaying": false,
+      "trackTitle": "Weightless",
+      "artist": "Marconi Union",
+      "album": "Ambient 1",
+      "trackIndex": 0
+    },
+    "settings": {
+      "wifi": true,
+      "bluetooth": false,
+      "soundVolume": 80,
+      "currentSection": "main",
+      "accessibilityGranted": true,
+      "storagePermissionGranted": true
+    },
+    "files": [
+      {
+        "file_id": "doc_102",
+        "filename": "homework.pdf",
+        "location": "Downloads/homework.pdf",
+        "size": "1.2 MB",
+        "modified_date": "2026-09-06 09:15"
+      },
+      {
+        "file_id": "doc_103",
+        "filename": "annual_report.pdf",
+        "location": "Documents/annual_report.pdf",
+        "size": "4.8 MB",
+        "modified_date": "2026-09-07 18:40"
+      },
+      {
+        "file_id": "media_201",
+        "filename": "trip_photo.jpg",
+        "location": "DCIM/Camera/trip_photo.jpg",
+        "size": "3.6 MB",
+        "modified_date": "2026-08-28 11:05"
+      },
+      {
+        "file_id": "doc_104",
+        "filename": "notes.txt",
+        "location": "Documents/notes.txt",
+        "size": "14 KB",
+        "modified_date": "2026-09-08 08:30"
+      }
+    ],
+    "accessibilityLogs": []
+  },
+  "savedAt": "2026-09-15T08:45:26.437Z"
+}

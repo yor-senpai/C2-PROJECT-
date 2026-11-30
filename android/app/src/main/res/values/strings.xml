@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">C2</string>
+    <string name="accessibility_service_label">C2 Screen Control</string>
+    <string name="accessibility_service_description">Allows C2 to read visible screen elements and perform user-approved actions on your behalf.</string>
+</resources>

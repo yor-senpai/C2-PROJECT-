@@ -1,0 +1,82 @@
+name: Build & Release C2 APK
+
+on:
+  push:
+    branches:
+      - aura-inspired-c2
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build Release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK metadata and SHA-256
+        id: verify
+        run: |
+          APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -s "$APK_PATH"
+          cp "$APK_PATH" C2-v4.0.0-aura-c2.apk
+          SHA=$(sha256sum C2-v4.0.0-aura-c2.apk | awk '{print $1}')
+          SIZE=$(ls -lh C2-v4.0.0-aura-c2.apk | awk '{print $5}')
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          BADGING=$("$AAPT2" dump badging C2-v4.0.0-aura-c2.apk)
+          echo "$BADGING" | grep -q "package: name='com.c2.companion'"
+          echo "$BADGING" | grep -q "application-label:'C2'"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "APK verified: C2-v4.0.0-aura-c2.apk ($SIZE, sha256=$SHA)"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: C2-v4.0.0-aura-c2-APK
+          path: C2-v4.0.0-aura-c2.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v4.0.0-aura-c2
+          target_commitish: aura-inspired-c2
+          name: C2 v4.0.0 (AURA-inspired Native Kotlin)
+          prerelease: false
+          body: |
+            ## C2 v4.0.0 — AURA-inspired Native Kotlin Android Companion
+
+            - **Application Name**: `C2`
+            - **Package ID**: `com.c2.companion`
+            - **APK Size**: ${{ steps.verify.outputs.size }}
+            - **SHA-256**: `${{ steps.verify.outputs.sha256 }}`
+            - **Tests**: `./gradlew testDebugUnitTest` passed on `ubuntu-latest`
+            - **License**: GNU AGPL-3.0 (`LICENSE`, `LICENSE-EXCEPTION.md`, `AURA_ATTRIBUTION.md`, `THIRD_PARTY_NOTICES.md`)
+          files: |
+            C2-v4.0.0-aura-c2.apk
+            LICENSE
+            LICENSE-EXCEPTION.md
+            AURA_ATTRIBUTION.md
+            THIRD_PARTY_NOTICES.md

@@ -1,0 +1,4 @@
+-keep class com.c2.companion.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-dontwarn kotlinx.serialization.**
+-dontwarn okhttp3.**
