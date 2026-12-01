@@ -110,11 +110,17 @@ object C2AudioCoordinator {
                         wakeYieldHandlers.forEach { runCatching { it.onYieldMicrophoneFor(owner) } }
                         commandInterruptHandlers.forEach { runCatching { it.invoke() } }
                         ttsInterruptHandlers.forEach { runCatching { it.invoke() } }
+                        if (playbackOwner == PlaybackOwner.GEMINI_TTS || playbackOwner == PlaybackOwner.ANDROID_TTS_FALLBACK) {
+                            playbackOwner = PlaybackOwner.NONE
+                        }
                     }
                     MicOwner.VOICE_COMMAND -> {
                         wakeYieldHandlers.forEach { runCatching { it.onYieldMicrophoneFor(owner) } }
                         liveInterruptHandlers.forEach { runCatching { it.invoke() } }
                         ttsInterruptHandlers.forEach { runCatching { it.invoke() } }
+                        if (playbackOwner == PlaybackOwner.GEMINI_TTS || playbackOwner == PlaybackOwner.ANDROID_TTS_FALLBACK) {
+                            playbackOwner = PlaybackOwner.NONE
+                        }
                     }
                     MicOwner.WAKE_WORD, MicOwner.NONE -> Unit
                 }
@@ -150,17 +156,17 @@ object C2AudioCoordinator {
     fun acquirePlayback(owner: PlaybackOwner, context: Context? = null): Boolean {
         synchronized(lock) {
             if (owner == PlaybackOwner.NONE) return false
+            if ((owner == PlaybackOwner.GEMINI_TTS || owner == PlaybackOwner.ANDROID_TTS_FALLBACK) &&
+                micOwner == MicOwner.GEMINI_LIVE
+            ) {
+                return false // Never let TTS barge into an active Gemini Live audio call
+            }
             if (playbackOwner != owner) {
                 when (owner) {
-                    PlaybackOwner.GEMINI_TTS, PlaybackOwner.ANDROID_TTS_FALLBACK -> {
-                        if (micOwner == MicOwner.GEMINI_LIVE) {
-                            return false // Never let TTS barge into an active Gemini Live audio call
-                        }
-                    }
                     PlaybackOwner.GEMINI_LIVE -> {
                         ttsInterruptHandlers.forEach { runCatching { it.invoke() } }
                     }
-                    PlaybackOwner.NONE -> Unit
+                    else -> Unit
                 }
             }
             playbackOwner = owner
