@@ -116,9 +116,11 @@ import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tasks.C2TaskStore
 import com.c2.companion.tools.C2ToolRegistry
 import com.c2.companion.ui.theme.C2Colors
+import com.c2.companion.voice.C2AudioCoordinator
 import com.c2.companion.voice.C2VoiceCommandEngine
 import com.c2.companion.voice.GeminiLiveClient
 import com.c2.companion.voice.GeminiTtsEngine
+import com.c2.companion.voice.MicOwner
 import com.c2.companion.voice.TtsPlaybackError
 import com.c2.companion.voice.TtsPlaybackState
 import kotlinx.coroutines.CancellationException
