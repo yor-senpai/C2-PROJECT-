@@ -562,9 +562,11 @@ class GeminiTtsEngine(
 
         private fun decodeBase64Flexible(b64: String): ByteArray {
             return runCatching {
-                Base64.decode(b64, Base64.DEFAULT)
+                java.util.Base64.getMimeDecoder().decode(b64.trim())
             }.getOrElse {
-                java.util.Base64.getDecoder().decode(b64.replace("\n", "").replace("\r", ""))
+                runCatching {
+                    Base64.decode(b64, Base64.DEFAULT)
+                }.getOrDefault(ByteArray(0))
             }
         }
 
