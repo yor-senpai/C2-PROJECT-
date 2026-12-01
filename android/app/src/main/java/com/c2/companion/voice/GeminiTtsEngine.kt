@@ -1,5 +1,6 @@
 package com.c2.companion.voice
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -10,10 +11,12 @@ import android.os.Looper
 import android.util.Base64
 import com.c2.companion.accessibility.SecretPatterns
 import com.c2.companion.agent.C2AgentEventBus
+import com.c2.companion.agent.C2RuntimeStateManager
 import com.c2.companion.agent.LlmClient
 import com.c2.companion.agent.LlmHttpException
 import com.c2.companion.model.C2AssistantStatus
 import com.c2.companion.model.C2Defaults
+import com.c2.companion.model.GeminiTtsState
 import com.c2.companion.model.VoiceEngineKind
 import com.c2.companion.network.C2Network
 import kotlinx.serialization.json.Json
@@ -60,10 +63,16 @@ data class DecodedTtsAudio(
  * and NEVER silently falls back to Android system TTS on error.
  */
 class GeminiTtsEngine(
+    private val context: Context? = null,
     private val httpClient: OkHttpClient = C2Network.httpClient,
     private val onStateChanged: (TtsPlaybackState) -> Unit = {},
     private val onError: (TtsPlaybackError) -> Unit = {},
 ) {
+    private val coordinatorStopper: () -> Unit = { stop() }
+
+    init {
+        C2AudioCoordinator.registerTtsStopper(coordinatorStopper)
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val playbackGen = AtomicInteger(0)
     private val paused = AtomicBoolean(false)
@@ -123,11 +132,23 @@ class GeminiTtsEngine(
         // Stop any previous playback / pending fetch cleanly to avoid duplicates
         stop()
 
+        if (!C2AudioCoordinator.acquirePlayback(PlaybackOwner.GEMINI_TTS, context)) {
+            postError(
+                TtsPlaybackError(
+                    category = "Audio Conflict",
+                    message = "Cannot play Gemini TTS while Gemini Live is actively using the audio channel.",
+                    sourceText = text,
+                ),
+            )
+            return
+        }
+
         val myGen = playbackGen.incrementAndGet()
         lastText = text
         lastSpeed = speed.coerceIn(0.75f, 1.50f)
         emitState(TtsPlaybackState.LOADING)
         C2AgentEventBus.updateVoiceMeta(VoiceEngineKind.GEMINI_TTS, voiceName)
+        C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.LOADING, "Synthesizing ($voiceName)...")
         C2AgentEventBus.publishStatus(
             status = C2AssistantStatus.THINKING,
             explanation = "Synthesizing Gemini Voice ($voiceName)...",
@@ -162,25 +183,30 @@ class GeminiTtsEngine(
                 )
             } catch (e: LlmHttpException) {
                 if (playbackGen.get() == myGen) {
+                    C2AudioCoordinator.releasePlayback(PlaybackOwner.GEMINI_TTS, context)
                     emitState(TtsPlaybackState.IDLE)
+                    val safeMsg = SecretPatterns.redact(e.classification.userMessage)
+                    C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.ERROR, safeMsg)
                     C2AgentEventBus.updateAudioLevel(0f)
                     C2AgentEventBus.publishStatus(
                         status = C2AssistantStatus.ERROR,
-                        explanation = SecretPatterns.redact(e.classification.userMessage),
+                        explanation = safeMsg,
                         isSpeaking = false,
                     )
                     postError(
                         TtsPlaybackError(
                             category = e.classification.categoryLabel,
-                            message = SecretPatterns.redact(e.classification.userMessage),
+                            message = safeMsg,
                             sourceText = text,
                         ),
                     )
                 }
             } catch (e: IOException) {
                 if (playbackGen.get() == myGen) {
+                    C2AudioCoordinator.releasePlayback(PlaybackOwner.GEMINI_TTS, context)
                     val safe = SecretPatterns.redact(e.message ?: "Network error contacting Gemini TTS.")
                     emitState(TtsPlaybackState.IDLE)
+                    C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.ERROR, safe)
                     C2AgentEventBus.updateAudioLevel(0f)
                     C2AgentEventBus.publishStatus(
                         status = C2AssistantStatus.ERROR,
@@ -191,8 +217,10 @@ class GeminiTtsEngine(
                 }
             } catch (e: Exception) {
                 if (playbackGen.get() == myGen) {
+                    C2AudioCoordinator.releasePlayback(PlaybackOwner.GEMINI_TTS, context)
                     val safe = SecretPatterns.redact(e.message ?: "Gemini TTS playback failed.")
                     emitState(TtsPlaybackState.IDLE)
+                    C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.ERROR, safe)
                     C2AgentEventBus.updateAudioLevel(0f)
                     postError(TtsPlaybackError("TTS Error", safe, text))
                 }
@@ -210,6 +238,7 @@ class GeminiTtsEngine(
             runCatching { audioTrack?.pause() }
         }
         emitState(TtsPlaybackState.PAUSED)
+        C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.PAUSED, "Paused")
         C2AgentEventBus.updateAudioLevel(0f)
         C2AgentEventBus.publishStatus(
             status = C2AssistantStatus.READY,
@@ -225,6 +254,7 @@ class GeminiTtsEngine(
             runCatching { audioTrack?.play() }
         }
         emitState(TtsPlaybackState.PLAYING)
+        C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.SPEAKING, "Speaking...")
         C2AgentEventBus.publishStatus(
             status = C2AssistantStatus.SPEAKING,
             explanation = "Resumed Gemini Voice playback...",
@@ -280,14 +310,11 @@ class GeminiTtsEngine(
             }
             audioTrack = null
         }
+        C2AudioCoordinator.releasePlayback(PlaybackOwner.GEMINI_TTS, context)
         C2AgentEventBus.updateAudioLevel(0f)
         if (currentState != TtsPlaybackState.IDLE) {
             emitState(TtsPlaybackState.IDLE)
-            C2AgentEventBus.publishStatus(
-                status = C2AssistantStatus.READY,
-                explanation = "Ready.",
-                isSpeaking = false,
-            )
+            C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.READY, "Ready")
         }
     }
 
@@ -299,6 +326,7 @@ class GeminiTtsEngine(
     fun release() {
         stop()
         clearReplayCache()
+        C2AudioCoordinator.unregisterTtsStopper(coordinatorStopper)
     }
 
     private fun fetchTtsAudio(
@@ -308,10 +336,11 @@ class GeminiTtsEngine(
         voiceName: String,
         promptText: String,
     ): DecodedTtsAudio {
-        val candidates = listOf(
-            primaryTtsModel,
-            C2Defaults.FALLBACK_TTS_MODEL,
-        ).distinct()
+        val candidates = buildList {
+            add(primaryTtsModel)
+            C2Defaults.TTS_FALLBACK_CANDIDATES.forEach { if (it !in this) add(it) }
+            if (C2Defaults.FALLBACK_TTS_MODEL !in this) add(C2Defaults.FALLBACK_TTS_MODEL)
+        }
 
         var lastHttpErr: LlmHttpException? = null
         for ((idx, model) in candidates.withIndex()) {
@@ -398,6 +427,7 @@ class GeminiTtsEngine(
         }
 
         emitState(TtsPlaybackState.PLAYING)
+        C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.SPEAKING, "Speaking ($voiceName)")
         C2AgentEventBus.publishStatus(
             status = C2AssistantStatus.SPEAKING,
             explanation = "Speaking with Gemini Voice ($voiceName)...",
@@ -413,11 +443,10 @@ class GeminiTtsEngine(
                 }
                 if (playbackGen.get() != gen) break
 
+                val tr = synchronized(trackLock) { audioTrack } ?: break
                 val len = (pcm.size - offset).coerceAtMost(chunkSize)
-                val written = synchronized(trackLock) {
-                    val tr = audioTrack ?: return@synchronized -1
-                    tr.write(pcm, offset, len)
-                }
+                // Write outside trackLock so Main thread pause()/stop() NEVER stalls on hardware buffer
+                val written = runCatching { tr.write(pcm, offset, len) }.getOrDefault(-1)
                 if (written <= 0) break
 
                 val rms = computePcm16Rms(pcm, offset, written)
@@ -425,6 +454,7 @@ class GeminiTtsEngine(
                 offset += written
             }
         } finally {
+            C2AudioCoordinator.releasePlayback(PlaybackOwner.GEMINI_TTS, context)
             synchronized(trackLock) {
                 if (audioTrack === track) {
                     runCatching {
@@ -439,6 +469,7 @@ class GeminiTtsEngine(
             C2AgentEventBus.updateAudioLevel(0f)
             if (playbackGen.get() == gen) {
                 emitState(TtsPlaybackState.IDLE)
+                C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.READY, "Ready")
                 C2AgentEventBus.publishStatus(
                     status = C2AssistantStatus.COMPLETED,
                     explanation = "Your task is complete.",

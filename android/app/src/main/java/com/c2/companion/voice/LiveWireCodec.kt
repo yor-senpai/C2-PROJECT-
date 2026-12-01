@@ -21,6 +21,9 @@ data class LiveServerFrame(
     val interrupted: Boolean = false,
     val sessionResumptionHandle: String? = null,
     val goAwayTimeLeftMs: Long? = null,
+    val errorCode: Int? = null,
+    val errorStatus: String? = null,
+    val errorMessage: String? = null,
 )
 
 /**
@@ -88,6 +91,15 @@ object LiveWireCodec {
         return payload.toString()
     }
 
+    fun buildAudioStreamEndJson(): String {
+        val payload = buildJsonObject {
+            put("realtimeInput", buildJsonObject {
+                put("audioStreamEnd", true)
+            })
+        }
+        return payload.toString()
+    }
+
     fun buildClientTextTurnJson(text: String): String {
         val payload = buildJsonObject {
             put("clientContent", buildJsonObject {
@@ -108,6 +120,11 @@ object LiveWireCodec {
     fun parseServerFrame(rawText: String): LiveServerFrame? {
         return runCatching {
             val root = json.parseToJsonElement(rawText).jsonObject
+            val errObj = root["error"]?.jsonObject
+            val errCode = errObj?.get("code")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+            val errStatus = errObj?.get("status")?.jsonPrimitive?.contentOrNull
+            val errMessage = errObj?.get("message")?.jsonPrimitive?.contentOrNull
+
             val setupDone = root.containsKey("setupComplete")
             val goAwayMillis = root["goAway"]?.jsonObject?.get("timeLeft")?.jsonPrimitive?.contentOrNull?.let { dur ->
                 parseDurationMs(dur)
@@ -141,6 +158,9 @@ object LiveWireCodec {
                 interrupted = interrupted,
                 sessionResumptionHandle = resumeHandle,
                 goAwayTimeLeftMs = goAwayMillis,
+                errorCode = errCode,
+                errorStatus = errStatus,
+                errorMessage = errMessage,
             )
         }.getOrNull()
     }

@@ -16,15 +16,18 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.ContextCompat
 import com.c2.companion.agent.C2AgentEventBus
+import com.c2.companion.agent.C2RuntimeStateManager
 import com.c2.companion.model.C2AssistantStatus
+import com.c2.companion.model.GeminiTtsState
+import com.c2.companion.model.MicOwnershipState
 import com.c2.companion.model.VoiceEngineKind
 import java.util.Locale
 import java.util.UUID
 
 /**
  * Voice Command STT Engine (Android SpeechRecognizer) + OPTIONAL Android System TTS fallback.
- * Primary speech output is handled by `GeminiTtsEngine` (Pipeline A) and `GeminiLiveClient` (Pipeline B).
- * Android system TextToSpeech is never initialized or used unless explicitly enabled by user fallback setting.
+ * Coordinates exclusive microphone ownership with [C2AudioCoordinator] so Wake Word pauses
+ * synchronously BEFORE SpeechRecognizer opens and resumes cleanly once capture completes.
  */
 class C2VoiceCommandEngine(
     private val context: Context,
@@ -42,6 +45,15 @@ class C2VoiceCommandEngine(
     private var currentLanguageCode = "hinglish"
     private var earconsEnabled = true
 
+    private val coordinatorStopper: () -> Unit = {
+        stopListening()
+        stopSpeaking()
+    }
+
+    init {
+        C2AudioCoordinator.registerCommandStopper(coordinatorStopper)
+    }
+
     fun configure(languageCode: String, speechRate: Float, soundEffectsEnabled: Boolean) {
         currentLanguageCode = languageCode.ifBlank { "hinglish" }
         currentSpeechRate = speechRate.coerceIn(0.75f, 1.50f)
@@ -54,6 +66,7 @@ class C2VoiceCommandEngine(
 
     fun startListening() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.PERMISSION_REQUIRED)
             postError("Microphone permission is required for voice commands.")
             return
         }
@@ -63,6 +76,10 @@ class C2VoiceCommandEngine(
         }
         stopSpeaking()
         stopListening()
+        if (!C2AudioCoordinator.acquireMic(MicOwner.VOICE_COMMAND, context)) {
+            postError("Microphone is busy in another audio session.")
+            return
+        }
         playEarcon(ToneGenerator.TONE_PROP_BEEP)
 
         mainHandler.post {
@@ -92,12 +109,14 @@ class C2VoiceCommandEngine(
                     onListeningChanged(false)
                 }
                 override fun onError(error: Int) {
+                    C2AudioCoordinator.releaseMic(MicOwner.VOICE_COMMAND, context)
                     C2AgentEventBus.updateAudioLevel(0f)
                     onListeningChanged(false)
                     onError(mapSpeechError(error))
                 }
 
                 override fun onResults(results: Bundle?) {
+                    C2AudioCoordinator.releaseMic(MicOwner.VOICE_COMMAND, context)
                     onListeningChanged(false)
                     val text = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -132,6 +151,7 @@ class C2VoiceCommandEngine(
                 speechRecognizer?.destroy()
             }
             speechRecognizer = null
+            C2AudioCoordinator.releaseMic(MicOwner.VOICE_COMMAND, context)
             onListeningChanged(false)
         }
     }
@@ -191,6 +211,7 @@ class C2VoiceCommandEngine(
     }
 
     fun release() {
+        C2AudioCoordinator.unregisterCommandStopper(coordinatorStopper)
         stopListening()
         stopSpeaking()
         runCatching { tts?.shutdown() }

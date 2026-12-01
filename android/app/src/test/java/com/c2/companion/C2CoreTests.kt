@@ -5,6 +5,7 @@ import com.c2.companion.accessibility.RestrictedAppGate
 import com.c2.companion.accessibility.SecretPatterns
 import com.c2.companion.agent.ActionGuard
 import com.c2.companion.agent.C2AgentEventBus
+import com.c2.companion.agent.C2RuntimeStateManager
 import com.c2.companion.agent.GeminiErrorKind
 import com.c2.companion.agent.LlmClient
 import com.c2.companion.agent.ReplySanitizer
@@ -14,18 +15,34 @@ import com.c2.companion.mcp.C2McpServer
 import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
 import com.c2.companion.memory.InMemoryKeyValueStore
+import com.c2.companion.model.AssistantRunState
 import com.c2.companion.model.C2AssistantStatus
 import com.c2.companion.model.C2AvatarState
 import com.c2.companion.model.C2Defaults
+import com.c2.companion.model.GeminiLiveState
+import com.c2.companion.model.MicOwnershipState
+import com.c2.companion.model.VoiceMode
+import com.c2.companion.model.WakeWordState
 import com.c2.companion.perf.C2EffectiveTier
 import com.c2.companion.perf.C2PerfMode
 import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tasks.C2TaskStore
+import com.c2.companion.voice.C2AudioCoordinator
 import com.c2.companion.voice.C2VoiceCommandEngine
 import com.c2.companion.voice.C2WakeWordEngine
 import com.c2.companion.voice.GeminiTtsEngine
 import com.c2.companion.voice.LiveWireCodec
+import com.c2.companion.voice.MicOwner
+import com.c2.companion.voice.PlaybackOwner
+import com.c2.companion.voice.WakeWordStateMachine
+import kotlinx.coroutines.test.runTest
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -282,10 +299,19 @@ class C2CoreTests {
             voiceName = "Aoede",
             resumeHandle = "res-123",
         )
-        assertTrue(setup.contains("models/gemini-3.8-live"))
+        assertTrue(setup.contains(C2Defaults.DEFAULT_LIVE_MODEL))
         assertTrue(setup.contains("\"voiceName\":\"Aoede\""))
         assertTrue(setup.contains("\"inputAudioTranscription\""))
         assertTrue(setup.contains("\"handle\":\"res-123\""))
+        assertTrue(LiveWireCodec.buildAudioStreamEndJson().contains("\"audioStreamEnd\":true"))
+
+        val errFrame = LiveWireCodec.parseServerFrame(
+            """{"error":{"code":404,"status":"NOT_FOUND","message":"models/bad-live is not found"}}""",
+        )
+        assertNotNull(errFrame)
+        assertEquals(404, errFrame!!.errorCode)
+        assertEquals("NOT_FOUND", errFrame.errorStatus)
+        assertTrue(errFrame.errorMessage!!.contains("not found"))
 
         val frameJson = """
             {
@@ -381,5 +407,169 @@ class C2CoreTests {
         assertEquals(12, page2.size)
         assertTrue(hasMore2)
         assertEquals("Message 2", page2.first().content)
+    }
+
+    @Test
+    fun quotaFallback_deduplicatesNotice_keepsReplyClean_andRecoversPrimaryModel() = runTest {
+        C2RuntimeStateManager.resetForTest()
+        var primaryHealthy = false
+        var primaryHitCount = 0
+
+        val mockInterceptor = Interceptor { chain ->
+            val req = chain.request()
+            val url = req.url.toString()
+            val (code, body) = when {
+                url.contains("/v1beta/models?") -> 200 to """
+                    {
+                      "models": [
+                        {"name": "models/gemini-3.8-flash", "displayName": "Gemini 3.8 Flash", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-3.5-flash-lite", "displayName": "Gemini 3.5 Flash Lite", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-2.5-flash-native-audio-preview-12-2025", "displayName": "Gemini Live", "supportedGenerationMethods": ["bidiGenerateContent"]}
+                      ]
+                    }
+                """.trimIndent()
+
+                url.contains("gemini-3.8-flash:generateContent") -> {
+                    primaryHitCount++
+                    if (!primaryHealthy) {
+                        429 to """{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"RequestsPerDay quota exceeded"}}"""
+                    } else {
+                        200 to """{"candidates":[{"content":{"parts":[{"text":"Primary back online, Master!"}]}}]}"""
+                    }
+                }
+
+                url.contains("gemini-3.5-flash-lite:generateContent") -> {
+                    200 to """{"candidates":[{"content":{"parts":[{"text":"Haan Master, main sun rahi hoon."}]}}]}"""
+                }
+
+                else -> 404 to """{"error":{"code":404,"status":"NOT_FOUND","message":"Not found"}}"""
+            }
+            Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(code)
+                .message(if (code == 200) "OK" else "Error")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }
+
+        val client = LlmClient(
+            httpClient = OkHttpClient.Builder().addInterceptor(mockInterceptor).build(),
+        )
+        val bidiModels = client.findVerifiedBidiModels("AIzaTestKey1234567890123456")
+        assertEquals(listOf("models/gemini-2.5-flash-native-audio-preview-12-2025"), bidiModels)
+
+        // Turn 1: primary returns 429 RPD -> switches to verified fallback cleanly WITHOUT leaking notice into reply
+        val turn1 = client.generate(
+            primaryKey = "AIzaTestKey1234567890123456",
+            model = "gemini-3.8-flash",
+            fallbackModel = "gemini-3.5-flash-lite",
+            systemInstruction = "You are C2.",
+            messages = listOf("user" to "Hello C2"),
+        )
+        assertEquals("Haan Master, main sun rahi hoon.", turn1.text)
+        assertFalse(turn1.text.contains("Daily Quota"))
+        assertFalse(turn1.text.contains("Switched model"))
+        assertEquals("gemini-3.5-flash-lite", turn1.usedModel)
+        assertNotNull(C2RuntimeStateManager.state.value.systemModelNotice)
+
+        // Turn 2: primary is in cooldown, so C2 does NOT waste a doomed call to primary again
+        val hitsBeforeTurn2 = primaryHitCount
+        val turn2 = client.generate(
+            primaryKey = "AIzaTestKey1234567890123456",
+            model = "gemini-3.8-flash",
+            fallbackModel = "gemini-3.5-flash-lite",
+            systemInstruction = "You are C2.",
+            messages = listOf("user" to "Kya hal hai"),
+        )
+        assertEquals(hitsBeforeTurn2, primaryHitCount)
+        assertEquals("gemini-3.5-flash-lite", turn2.usedModel)
+
+        // Recovery: once primary becomes healthy, probeAndRecoverPrimaryModel restores primary & clears notice
+        primaryHealthy = true
+        val recovered = client.probeAndRecoverPrimaryModel("AIzaTestKey1234567890123456", "gemini-3.8-flash")
+        assertTrue(recovered.isSuccess)
+        assertNull(C2RuntimeStateManager.state.value.systemModelNotice)
+
+        val turn3 = client.generate(
+            primaryKey = "AIzaTestKey1234567890123456",
+            model = "gemini-3.8-flash",
+            fallbackModel = "gemini-3.5-flash-lite",
+            systemInstruction = "You are C2.",
+            messages = listOf("user" to "Welcome back"),
+        )
+        assertEquals("gemini-3.8-flash", turn3.usedModel)
+        assertEquals("Primary back online, Master!", turn3.text)
+
+        // Legacy persisted prefix sanitizer strips old polluted strings cleanly
+        val polluted = "[Switched model from 'gemini-3.8-flash' (Daily Quota (429)) to fallback model.]\nHaan Master!"
+        assertEquals("Haan Master!", ReplySanitizer.stripLegacyQuotaPrefix(polluted))
+    }
+
+    @Test
+    fun wakeWordStateMachine_and_audioCoordinator_preventConflicts() {
+        C2RuntimeStateManager.resetForTest()
+        C2AudioCoordinator.resetForTest()
+
+        // 1. State Machine separation: Wake Word paused MUST NOT change Assistant Ready or Gemini Live status
+        val sm = WakeWordStateMachine()
+        assertEquals(WakeWordState.DISABLED, sm.state())
+        assertEquals(WakeWordState.PERMISSION_REQUIRED, sm.onStartRequested(hasMicPermission = false, recognizerAvailable = true))
+        assertEquals(WakeWordState.ERROR, sm.onStartRequested(hasMicPermission = true, recognizerAvailable = false))
+        assertEquals(WakeWordState.INITIALISING, sm.onStartRequested(hasMicPermission = true, recognizerAvailable = true))
+
+        sm.onDetectorListeningStarted()
+        assertEquals(WakeWordState.ACTIVE, sm.state())
+
+        sm.onSuppressed("Yielded to Gemini Live")
+        assertEquals(WakeWordState.PAUSED, sm.state())
+        assertEquals(AssistantRunState.READY, C2RuntimeStateManager.state.value.assistantState)
+        assertEquals(GeminiLiveState.DISCONNECTED, C2RuntimeStateManager.state.value.geminiLiveState)
+
+        sm.onPhraseTriggered("Hey C2")
+        assertEquals(WakeWordState.TRIGGERED, sm.state())
+        sm.onDisableRequested()
+        assertEquals(WakeWordState.DISABLED, sm.state())
+
+        // 2. Audio Coordinator mutual exclusion (no simultaneous duplicate mic loops)
+        var yieldedTo: MicOwner? = null
+        var wakeResumed = 0
+        var ttsStopped = 0
+        val handler = object : C2AudioCoordinator.WakeYieldHandler {
+            override fun onYieldMicrophoneFor(newOwner: MicOwner) {
+                yieldedTo = newOwner
+            }
+
+            override fun onMicrophoneAvailableForWake() {
+                wakeResumed++
+            }
+        }
+        val ttsStopper: () -> Unit = { ttsStopped++ }
+        C2AudioCoordinator.registerWakeHandler(handler)
+        C2AudioCoordinator.registerTtsStopper(ttsStopper)
+
+        try {
+            assertTrue(C2AudioCoordinator.acquireMic(MicOwner.WAKE_WORD))
+            assertTrue(C2AudioCoordinator.acquirePlayback(PlaybackOwner.GEMINI_TTS))
+
+            // Starting Gemini Live yields Wake Word AND stops active TTS
+            assertTrue(C2AudioCoordinator.acquireMic(MicOwner.GEMINI_LIVE))
+            assertEquals(MicOwner.GEMINI_LIVE, yieldedTo)
+            assertEquals(1, ttsStopped)
+            assertEquals(MicOwnershipState.IN_USE_GEMINI_LIVE, C2RuntimeStateManager.state.value.micState)
+
+            // Duplicate Wake Word or TTS must be rejected while Live holds mic
+            assertFalse(C2AudioCoordinator.acquireMic(MicOwner.WAKE_WORD))
+            assertFalse(C2AudioCoordinator.acquirePlayback(PlaybackOwner.GEMINI_TTS))
+
+            // Stopping Live frees mic and signals Wake Word handler
+            C2AudioCoordinator.releaseMic(MicOwner.GEMINI_LIVE)
+            assertEquals(MicOwnershipState.AVAILABLE, C2RuntimeStateManager.state.value.micState)
+            assertEquals(1, wakeResumed)
+        } finally {
+            C2AudioCoordinator.unregisterWakeHandler(handler)
+            C2AudioCoordinator.unregisterTtsStopper(ttsStopper)
+            C2AudioCoordinator.resetForTest()
+        }
     }
 }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.c2.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "5.0.0-c2-overhaul"
+        versionCode = 17
+        versionName = "5.1.0-c2-repair"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

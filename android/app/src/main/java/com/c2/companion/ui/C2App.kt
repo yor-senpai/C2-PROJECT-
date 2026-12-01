@@ -92,15 +92,23 @@ import com.c2.companion.R
 import com.c2.companion.agent.C2AgentEventBus
 import com.c2.companion.agent.C2AgentLoop
 import com.c2.companion.agent.C2Personality
+import com.c2.companion.agent.C2RuntimeStateManager
 import com.c2.companion.agent.LlmClient
+import com.c2.companion.agent.ReplySanitizer
 import com.c2.companion.avatar.C2AvatarInteraction
 import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
+import com.c2.companion.model.AssistantRunState
 import com.c2.companion.model.C2AssistantStatus
 import com.c2.companion.model.C2AvatarState
 import com.c2.companion.model.C2ChatMessage
 import com.c2.companion.model.C2PendingConfirmation
+import com.c2.companion.model.GeminiLiveState
+import com.c2.companion.model.GeminiTtsState
+import com.c2.companion.model.MicOwnershipState
 import com.c2.companion.model.VoiceEngineKind
+import com.c2.companion.model.VoiceMode
+import com.c2.companion.model.WakeWordState
 import com.c2.companion.overlay.C2OverlayService
 import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.services.C2ForegroundService
@@ -165,7 +173,8 @@ fun C2App(
                 )
             } else {
                 page.forEach {
-                    add(C2ChatMessage(id = it.id, role = it.role, content = it.content, timestampMs = it.timestampMs))
+                    val cleaned = if (it.role == "assistant") ReplySanitizer.stripLegacyQuotaPrefix(it.content) else it.content
+                    add(C2ChatMessage(id = it.id, role = it.role, content = cleaned, timestampMs = it.timestampMs))
                 }
             }
         }
@@ -179,7 +188,7 @@ fun C2App(
     var isThinking by remember { mutableStateOf(false) }
     var thinkingElapsedSec by remember { mutableIntStateOf(0) }
     var isListeningCmd by remember { mutableStateOf(false) }
-    var isLiveActive by remember { mutableStateOf(false) }
+    var voiceMode by remember { mutableStateOf(store.getVoiceMode()) }
     var ttsState by remember { mutableStateOf(TtsPlaybackState.IDLE) }
     var ttsError by remember { mutableStateOf<TtsPlaybackError?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
@@ -192,8 +201,12 @@ fun C2App(
     var confirmDeferred by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     var lastBoundaryTapMs by remember { mutableLongStateOf(0L) }
 
-    val overlayBusState by C2AgentEventBus.state.collectAsState()
+    val runtimeState by C2RuntimeStateManager.state.collectAsState()
     val apiDiag by llmClientDelegate.value.diagnosticState.collectAsState()
+    val isLiveConnected = runtimeState.geminiLiveState == GeminiLiveState.CONNECTED
+    val isLiveSessionOpen = runtimeState.geminiLiveState == GeminiLiveState.CONNECTING ||
+        runtimeState.geminiLiveState == GeminiLiveState.CONNECTED ||
+        runtimeState.geminiLiveState == GeminiLiveState.RECONNECTING
 
     val videoMode = remember(settingsRevision) { store.getAvatarVideoEnabled() }
     val touchBounds = remember(settingsRevision) { store.getTouchBoundariesEnabled() }
@@ -209,6 +222,7 @@ fun C2App(
     val liveClient = remember {
         GeminiLiveClient(
             context = context.applicationContext,
+            llmClient = llmClientDelegate.value,
             onState = { st -> avatarState = st },
             onTranscript = { role, text ->
                 if (text.isNotBlank()) {
@@ -218,7 +232,6 @@ fun C2App(
             },
             onCaption = { cap -> caption = cap },
             onError = { err ->
-                isLiveActive = false
                 avatarState = C2AvatarState.UPSET
                 caption = err
                 messages += C2ChatMessage(UUID.randomUUID().toString(), "system", err, isError = true)
@@ -230,12 +243,13 @@ fun C2App(
 
     val geminiTtsEngine = remember {
         GeminiTtsEngine(
+            context = context.applicationContext,
             onStateChanged = { st ->
                 ttsState = st
                 if (st == TtsPlaybackState.PLAYING) {
                     avatarState = C2AvatarState.TALKING
                     caption = "Speaking via Gemini Voice ($selectedVoice)..."
-                } else if (st == TtsPlaybackState.IDLE && !isThinking && !isLiveActive && !isListeningCmd) {
+                } else if (st == TtsPlaybackState.IDLE && !isThinking && !isLiveSessionOpen && !isListeningCmd) {
                     avatarState = C2AvatarState.IDLE
                 }
             },
@@ -255,7 +269,7 @@ fun C2App(
     }
 
     fun speakWithGeminiTts(text: String) {
-        if (text.isBlank() || isLiveActive) return
+        if (text.isBlank() || isLiveSessionOpen) return
         ttsError = null
         voiceEngineRef?.stopSpeaking()
         C2AgentEventBus.updateVoiceMeta(VoiceEngineKind.GEMINI_TTS, store.getLiveVoice())
@@ -279,7 +293,6 @@ fun C2App(
                 if (clean.lowercase() in setOf("go to sleep", "c2 go to sleep", "hey c2 go to sleep")) {
                     liveClient.stop()
                     geminiTtsEngine.stop()
-                    isLiveActive = false
                     store.setWakeWordEnabled(false)
                     C2ForegroundService.stop(context)
                     avatarState = C2AvatarState.IDLE
@@ -296,12 +309,12 @@ fun C2App(
                     geminiTtsEngine.stop()
                     avatarState = C2AvatarState.THINKING
                     caption = "Listening for voice command..."
-                } else if (!isThinking && ttsState != TtsPlaybackState.PLAYING && !isLiveActive) {
+                } else if (!isThinking && ttsState != TtsPlaybackState.PLAYING && !isLiveSessionOpen) {
                     avatarState = C2AvatarState.IDLE
                 }
             },
             onSpeakingChanged = { speaking ->
-                if (!isLiveActive && ttsState == TtsPlaybackState.IDLE) {
+                if (!isLiveSessionOpen && ttsState == TtsPlaybackState.IDLE) {
                     avatarState = if (speaking) C2AvatarState.TALKING else if (isThinking) C2AvatarState.THINKING else C2AvatarState.IDLE
                 }
             },
@@ -324,6 +337,17 @@ fun C2App(
     fun sendTurn(rawPrompt: String, imageB64: String? = null) {
         val text = rawPrompt.trim()
         if (text.isEmpty() && imageB64 == null) return
+
+        // If user is currently in a real connected Gemini Live stream and sends text without image,
+        // route directly over the Live WebSocket instead of mixing pipelines
+        if (voiceMode == VoiceMode.GEMINI_LIVE && liveClient.isConnected() && imageB64 == null) {
+            val userMsg = C2ChatMessage(UUID.randomUUID().toString(), "user", text)
+            messages += userMsg
+            memoryRepo.appendHistory("user", text, userMsg.id)
+            inputText = ""
+            liveClient.sendUserText(text)
+            return
+        }
 
         activeJob?.cancel()
         geminiTtsEngine.stop()
@@ -349,7 +373,9 @@ fun C2App(
         inputText = ""
         attachedImageBase64 = null
 
-        val priorHistory = messages.dropLast(1).takeLast(8).map { it.role to it.content }
+        val priorHistory = messages.dropLast(1).takeLast(8).map {
+            it.role to if (it.role == "assistant") ReplySanitizer.stripLegacyQuotaPrefix(it.content) else it.content
+        }
         isThinking = true
         thinkingElapsedSec = 0
         avatarState = if (abuse.isAbusive) C2AvatarState.UPSET else C2AvatarState.THINKING
@@ -372,17 +398,17 @@ fun C2App(
                     },
                 )
 
-                val noticePrefix = res.notice?.let { "[$it]\n" }.orEmpty()
-                val fullReply = noticePrefix + res.reply
+                // Never inject internal model-routing / quota notices into chat bubbles or memory history!
+                val cleanReply = ReplySanitizer.stripLegacyQuotaPrefix(res.reply)
                 messages += C2ChatMessage(
                     id = UUID.randomUUID().toString(),
                     role = "assistant",
-                    content = fullReply,
+                    content = cleanReply,
                     isError = res.isError,
                     errorHint = res.errorCategory,
                     sourcePrompt = if (res.isError) displayPrompt else null,
                 )
-                memoryRepo.appendHistory("assistant", fullReply)
+                memoryRepo.appendHistory("assistant", cleanReply)
 
                 caption = when {
                     res.savedMemories.isNotEmpty() -> "Remembered: ${res.savedMemories.joinToString { it.first }}"
@@ -396,8 +422,8 @@ fun C2App(
                     else -> C2AvatarState.IDLE
                 }
 
-                if (!res.isError && !isLiveActive) {
-                    speakWithGeminiTts(res.reply)
+                if (!res.isError && !isLiveSessionOpen && voiceMode == VoiceMode.TEXT_CHAT_TTS) {
+                    speakWithGeminiTts(cleanReply)
                 }
             } catch (_: CancellationException) {
                 avatarState = C2AvatarState.IDLE
@@ -421,23 +447,37 @@ fun C2App(
     sendTurnRef.value = { prompt, img -> sendTurn(prompt, img) }
 
     fun syncBackgroundServices() {
-        val wake = store.getWakeWordEnabled() &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!micGranted) {
+            C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.PERMISSION_REQUIRED)
+        } else if (C2AudioCoordinator.currentMicOwner() == com.c2.companion.voice.MicOwner.NONE) {
+            C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
+        }
+
+        val wakeWanted = store.getWakeWordEnabled()
+        if (wakeWanted && !micGranted) {
+            C2RuntimeStateManager.updateWakeWord(WakeWordState.PERMISSION_REQUIRED, "Microphone permission required")
+        } else if (!wakeWanted) {
+            C2RuntimeStateManager.updateWakeWord(WakeWordState.DISABLED, "Disabled")
+        }
+
+        val wakeActiveWanted = wakeWanted && micGranted
         val bg = store.getBackgroundServiceEnabled()
         val mcp = store.getMcpEnabled()
-        if (wake || bg || mcp) {
+        if (wakeActiveWanted || bg || mcp) {
             C2ForegroundService.start(
                 context = context,
                 status = buildString {
                     append("C2 Active")
-                    if (wake) append(" · Wake Word ('Hey C2')")
+                    if (wakeActiveWanted) append(" · Wake Word ('Hey C2')")
                     if (mcp) append(" · MCP")
                 },
-                withMic = wake,
+                withMic = wakeActiveWanted,
                 startMcp = mcp,
-                wakeWord = wake,
+                wakeWord = wakeActiveWanted,
             )
-        } else if (!isLiveActive) {
+        } else if (!isLiveSessionOpen) {
             C2ForegroundService.stop(context)
         }
         if (store.getOverlayEnabled() && Settings.canDrawOverlays(context)) {
@@ -461,8 +501,16 @@ fun C2App(
     }
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) {
+        if (granted) {
+            C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
+            syncBackgroundServices()
+            caption = "Microphone permission granted."
+        } else {
             caption = "Microphone permission denied. Enable in Permissions."
+            C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.PERMISSION_REQUIRED)
+            if (store.getWakeWordEnabled()) {
+                C2RuntimeStateManager.updateWakeWord(WakeWordState.PERMISSION_REQUIRED, "Microphone permission denied")
+            }
             C2AgentEventBus.publishStatus(C2AssistantStatus.NEEDS_PERMISSION, "Microphone permission denied.")
         }
     }
@@ -471,15 +519,70 @@ fun C2App(
         val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (!ok) {
+            C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.PERMISSION_REQUIRED)
             micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
         return ok
     }
 
+    fun toggleLiveVoice(forceStart: Boolean = false) {
+        if (isLiveSessionOpen && !forceStart) {
+            liveClient.stop()
+            syncBackgroundServices()
+            caption = "Gemini Live ended."
+            return
+        }
+        if (isLiveSessionOpen && forceStart) return
+        if (!ensureMicPermissionOrPrompt()) return
+        val key = store.getPrimaryApiKey()
+        if (key.isBlank()) {
+            showSettings = true
+            caption = "Add your Primary Gemini API key in Settings first."
+            return
+        }
+
+        voiceMode = VoiceMode.GEMINI_LIVE
+        store.setVoiceMode(VoiceMode.GEMINI_LIVE)
+        C2RuntimeStateManager.setVoiceMode(VoiceMode.GEMINI_LIVE)
+
+        // Strictly isolate Pipeline A (Gemini TTS / STT) vs Pipeline B (Gemini Live)
+        geminiTtsEngine.stop()
+        voiceEngine.stopListening()
+        voiceEngine.stopSpeaking()
+        ttsError = null
+
+        val sys = C2Personality.buildSystemPrompt(
+            memoriesBlock = memoryRepo.buildMemoriesPromptBlock(),
+            skillsBlock = skillRepo.buildSkillsPromptBlock(),
+            toolsBlock = toolRegistryDelegate.value.promptDescriptionBlock(),
+            userTitle = store.getUserTitle(),
+            preferredLanguage = store.getPreferredLanguage(),
+            inLiveAudioSession = true,
+        )
+        C2ForegroundService.start(
+            context = context,
+            status = "Gemini Live audio session",
+            withMic = true,
+            startMcp = mcpEnabled,
+            wakeWord = store.getWakeWordEnabled(),
+        )
+        liveClient.start(
+            apiKey = key,
+            systemInstruction = sys,
+            model = store.getLiveModel(),
+            voiceName = store.getLiveVoice(),
+        )
+    }
+
     LaunchedEffect(Unit) {
         delay(100L)
         avatarReady = true
-        C2AgentEventBus.updateVoiceMeta(VoiceEngineKind.GEMINI_TTS, store.getLiveVoice())
+        C2RuntimeStateManager.setVoiceMode(voiceMode)
+        C2RuntimeStateManager.setActiveChatModel(store.getModel())
+        C2AgentEventBus.updateVoiceMeta(
+            if (voiceMode == VoiceMode.GEMINI_LIVE) VoiceEngineKind.GEMINI_LIVE else VoiceEngineKind.GEMINI_TTS,
+            store.getLiveVoice(),
+        )
         C2AgentEventBus.onTogglePauseFromOverlay = {
             when (geminiTtsEngine.state()) {
                 TtsPlaybackState.PLAYING -> geminiTtsEngine.pause()
@@ -488,8 +591,14 @@ fun C2App(
             }
         }
         C2ForegroundService.onWakePhraseTriggered = { trailing ->
-            if (!trailing.isNullOrBlank()) {
-                sendTurnRef.value(trailing, null)
+            if (voiceMode == VoiceMode.GEMINI_LIVE && trailing.isNullOrBlank()) {
+                toggleLiveVoice(forceStart = true)
+            } else if (!trailing.isNullOrBlank()) {
+                if (voiceMode == VoiceMode.GEMINI_LIVE && liveClient.isConnected()) {
+                    liveClient.sendUserText(trailing)
+                } else {
+                    sendTurnRef.value(trailing, null)
+                }
             } else if (ensureMicPermissionOrPrompt()) {
                 voiceEngine.startListening()
             }
@@ -501,6 +610,8 @@ fun C2App(
         if (pendingWakeCommand != null) {
             if (pendingWakeCommand.isNotBlank()) {
                 sendTurn(pendingWakeCommand, null)
+            } else if (voiceMode == VoiceMode.GEMINI_LIVE) {
+                toggleLiveVoice(forceStart = true)
             } else if (ensureMicPermissionOrPrompt()) {
                 voiceEngine.startListening()
             }
@@ -544,50 +655,6 @@ fun C2App(
         }
     }
 
-    fun toggleLiveVoice() {
-        if (isLiveActive) {
-            liveClient.stop()
-            isLiveActive = false
-            syncBackgroundServices()
-            caption = "Gemini Live ended."
-            return
-        }
-        if (!ensureMicPermissionOrPrompt()) return
-        val key = store.getPrimaryApiKey()
-        if (key.isBlank()) {
-            showSettings = true
-            caption = "Add your Primary Gemini API key in Settings first."
-            return
-        }
-        // Strictly isolate Pipeline A (Gemini TTS) vs Pipeline B (Gemini Live)
-        geminiTtsEngine.stop()
-        voiceEngine.stopListening()
-        voiceEngine.stopSpeaking()
-        ttsError = null
-
-        val sys = C2Personality.buildSystemPrompt(
-            memoriesBlock = memoryRepo.buildMemoriesPromptBlock(),
-            skillsBlock = skillRepo.buildSkillsPromptBlock(),
-            toolsBlock = toolRegistryDelegate.value.promptDescriptionBlock(),
-            userTitle = store.getUserTitle(),
-            preferredLanguage = store.getPreferredLanguage(),
-        )
-        C2ForegroundService.start(
-            context = context,
-            status = "Gemini Live session active",
-            withMic = true,
-            startMcp = mcpEnabled,
-            wakeWord = false,
-        )
-        isLiveActive = true
-        liveClient.start(
-            apiKey = key,
-            systemInstruction = sys,
-            model = store.getLiveModel(),
-            voiceName = store.getLiveVoice(),
-        )
-    }
-
     // Full-screen solid dark purple Settings (never renders behind avatar!)
     if (showSettings) {
         C2SettingsScreen(
@@ -599,13 +666,16 @@ fun C2App(
             onBack = { showSettings = false },
             onSaved = {
                 settingsRevision++
+                voiceMode = store.getVoiceMode()
+                C2RuntimeStateManager.setVoiceMode(voiceMode)
+                C2RuntimeStateManager.setActiveChatModel(store.getModel())
                 voiceEngine.configure(
                     store.getPreferredLanguage(),
                     store.getTtsSpeed(),
                     store.getSoundEffectsEnabled(),
                 )
                 C2AgentEventBus.updateVoiceMeta(
-                    if (isLiveActive) VoiceEngineKind.GEMINI_LIVE else VoiceEngineKind.GEMINI_TTS,
+                    if (isLiveConnected || voiceMode == VoiceMode.GEMINI_LIVE) VoiceEngineKind.GEMINI_LIVE else VoiceEngineKind.GEMINI_TTS,
                     store.getLiveVoice(),
                 )
                 syncBackgroundServices()
@@ -666,7 +736,10 @@ fun C2App(
                                     fontWeight = FontWeight.ExtraBold,
                                 )
                                 val statusBadge = when {
-                                    isLiveActive -> "LIVE"
+                                    isLiveConnected -> "LIVE CONNECTED"
+                                    runtimeState.geminiLiveState == GeminiLiveState.CONNECTING -> "LIVE CONNECTING"
+                                    runtimeState.geminiLiveState == GeminiLiveState.RECONNECTING -> "LIVE RETRY"
+                                    runtimeState.geminiLiveState == GeminiLiveState.ERROR -> "LIVE ERROR"
                                     store.getPrimaryApiKey().isBlank() -> "NO KEY"
                                     apiDiag?.connected == true -> "CONNECTED"
                                     apiDiag?.connected == false -> apiDiag?.statusLabel ?: "ERROR"
@@ -678,8 +751,9 @@ fun C2App(
                                     border = BorderStroke(
                                         1.dp,
                                         when {
-                                            isLiveActive || apiDiag?.connected == true -> C2Colors.StatusSuccess
-                                            apiDiag?.connected == false || store.getPrimaryApiKey().isBlank() -> C2Colors.StatusWarning
+                                            isLiveConnected || apiDiag?.connected == true -> C2Colors.StatusSuccess
+                                            runtimeState.geminiLiveState == GeminiLiveState.ERROR -> C2Colors.StatusError
+                                            runtimeState.geminiLiveState == GeminiLiveState.CONNECTING || apiDiag?.connected == false || store.getPrimaryApiKey().isBlank() -> C2Colors.StatusWarning
                                             else -> C2Colors.GlassBorder
                                         },
                                     ),
@@ -694,7 +768,11 @@ fun C2App(
                                 }
                             }
                             Text(
-                                text = "$chatModelName · $ttsModelName",
+                                text = if (isLiveConnected) {
+                                    "Live: ${runtimeState.geminiLiveModel.removePrefix("models/")}"
+                                } else {
+                                    "${runtimeState.activeChatModel} · $ttsModelName"
+                                },
                                 color = C2Colors.AccentViolet,
                                 fontSize = 10.5.sp,
                                 maxLines = 1,
@@ -731,19 +809,19 @@ fun C2App(
 
                 // ASSISTANT CARD: Framed Avatar, Status, Activity, Audio Controls
                 val displayedStatus = if (isThinking) {
-                    "${overlayBusState.headline} (${thinkingElapsedSec}s)"
+                    "${runtimeState.assistantHeadline} (${thinkingElapsedSec}s)"
                 } else {
-                    overlayBusState.headline
+                    runtimeState.assistantHeadline
                 }
                 C2AvatarCard(
                     avatarState = avatarState,
                     statusTitle = displayedStatus,
                     caption = caption,
-                    voiceEngineLabel = if (isLiveActive) VoiceEngineKind.GEMINI_LIVE.displayName else overlayBusState.activeVoiceEngine.displayName,
+                    voiceEngineLabel = if (isLiveSessionOpen) VoiceEngineKind.GEMINI_LIVE.displayName else runtimeState.activeVoiceEngine.displayName,
                     selectedVoiceName = selectedVoice,
                     ttsPlaybackState = ttsState,
                     canReplayAudio = geminiTtsEngine.hasReplayableAudio(),
-                    audioLevel = overlayBusState.audioLevel,
+                    audioLevel = runtimeState.audioLevel,
                     avatarReady = avatarReady,
                     perfTier = perfTier,
                     videoModeEnabled = videoMode,
@@ -767,7 +845,7 @@ fun C2App(
                     onStopTts = {
                         geminiTtsEngine.stop()
                         voiceEngine.stopSpeaking()
-                        if (isLiveActive) liveClient.interruptPlayback()
+                        if (isLiveSessionOpen) liveClient.interruptPlayback()
                     },
                     onReplayTts = {
                         geminiTtsEngine.replay(
@@ -779,6 +857,159 @@ fun C2App(
                         )
                     },
                 )
+
+                // UNIFIED SUBSYSTEM STATUS + INDEPENDENT VOICE MODE SELECTOR (Mode A vs Mode B)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusChipPill(
+                            label = "Assistant",
+                            value = runtimeState.assistantState.label,
+                            highlightColor = when (runtimeState.assistantState) {
+                                AssistantRunState.READY -> C2Colors.StatusSuccess
+                                AssistantRunState.BUSY -> C2Colors.AccentViolet
+                                AssistantRunState.ERROR -> C2Colors.StatusError
+                            },
+                        )
+                        StatusChipPill(
+                            label = "Wake",
+                            value = runtimeState.wakeWordState.label,
+                            highlightColor = when (runtimeState.wakeWordState) {
+                                WakeWordState.ACTIVE, WakeWordState.TRIGGERED -> C2Colors.StatusSuccess
+                                WakeWordState.PAUSED, WakeWordState.INITIALISING -> C2Colors.StatusWarning
+                                WakeWordState.PERMISSION_REQUIRED, WakeWordState.ERROR -> C2Colors.StatusError
+                                WakeWordState.DISABLED -> C2Colors.GlassBorder
+                            },
+                        )
+                        StatusChipPill(
+                            label = "Live",
+                            value = runtimeState.geminiLiveState.label,
+                            highlightColor = when (runtimeState.geminiLiveState) {
+                                GeminiLiveState.CONNECTED -> C2Colors.StatusSuccess
+                                GeminiLiveState.CONNECTING, GeminiLiveState.RECONNECTING -> C2Colors.StatusWarning
+                                GeminiLiveState.ERROR -> C2Colors.StatusError
+                                GeminiLiveState.DISCONNECTED -> C2Colors.GlassBorder
+                            },
+                        )
+                        StatusChipPill(
+                            label = "TTS",
+                            value = runtimeState.geminiTtsState.label,
+                            highlightColor = when (runtimeState.geminiTtsState) {
+                                GeminiTtsState.SPEAKING -> C2Colors.StatusSuccess
+                                GeminiTtsState.LOADING, GeminiTtsState.PAUSED -> C2Colors.AccentViolet
+                                GeminiTtsState.ERROR -> C2Colors.StatusError
+                                GeminiTtsState.READY -> C2Colors.GlassBorder
+                            },
+                        )
+                        StatusChipPill(
+                            label = "Mic",
+                            value = runtimeState.micState.label,
+                            highlightColor = when (runtimeState.micState) {
+                                MicOwnershipState.IN_USE_GEMINI_LIVE, MicOwnershipState.IN_USE_VOICE_COMMAND -> C2Colors.StatusSuccess
+                                MicOwnershipState.IN_USE_WAKE_WORD -> C2Colors.AccentViolet
+                                MicOwnershipState.PERMISSION_REQUIRED -> C2Colors.StatusError
+                                MicOwnershipState.AVAILABLE -> C2Colors.GlassBorder
+                            },
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        VoiceMode.entries.forEach { mode ->
+                            val selected = voiceMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) C2Colors.PrimaryPurple.copy(alpha = 0.55f) else C2Colors.GlassSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) C2Colors.AccentViolet else C2Colors.GlassBorder,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        if (mode != voiceMode) {
+                                            voiceMode = mode
+                                            store.setVoiceMode(mode)
+                                            C2RuntimeStateManager.setVoiceMode(mode)
+                                            if (mode == VoiceMode.TEXT_CHAT_TTS && isLiveSessionOpen) {
+                                                liveClient.stop()
+                                                syncBackgroundServices()
+                                            }
+                                            caption = "Voice Mode: ${mode.label}"
+                                        }
+                                    },
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    color = if (selected) Color.White else C2Colors.TextMuted,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Optional System Model Notice Banner (separate from chat messages & never spoken!)
+                runtimeState.systemModelNotice?.let { sysNotice ->
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0x33FBBF24),
+                        border = BorderStroke(1.dp, C2Colors.StatusWarning),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = sysNotice.message,
+                                color = C2Colors.TextPrimary,
+                                fontSize = 10.5.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        val res = llmClientDelegate.value.probeAndRecoverPrimaryModel(
+                                            primaryKey = store.getPrimaryApiKey(),
+                                            primaryModel = store.getModel(),
+                                        )
+                                        caption = res.fold(
+                                            onSuccess = { it },
+                                            onFailure = { "Primary still limited: ${it.message}" },
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text("Recheck Primary", fontSize = 10.sp, color = C2Colors.AccentViolet)
+                            }
+                            IconButton(
+                                onClick = { C2RuntimeStateManager.clearSystemModelNotice() },
+                                modifier = Modifier.size(22.dp),
+                            ) {
+                                Icon(Icons.Default.Close, "Dismiss status", tint = C2Colors.TextMuted, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                }
 
                 // Visible Gemini TTS Error Banner with Retry (never silent Android TTS replacement!)
                 ttsError?.let { err ->
@@ -833,13 +1064,17 @@ fun C2App(
                         onClick = { toggleLiveVoice() },
                         label = {
                             Text(
-                                text = if (isLiveActive) "End Live" else "Gemini Live",
+                                text = when (runtimeState.geminiLiveState) {
+                                    GeminiLiveState.CONNECTED -> "End Live"
+                                    GeminiLiveState.CONNECTING, GeminiLiveState.RECONNECTING -> "Connecting..."
+                                    else -> "Gemini Live"
+                                },
                                 fontSize = 11.sp,
-                                color = if (isLiveActive) C2Colors.StatusSuccess else C2Colors.AccentViolet,
+                                color = if (isLiveConnected) C2Colors.StatusSuccess else C2Colors.AccentViolet,
                             )
                         },
                         colors = AssistChipDefaults.assistChipColors(containerColor = C2Colors.GlassSurface),
-                        border = BorderStroke(1.dp, if (isLiveActive) C2Colors.StatusSuccess else C2Colors.GlassBorder),
+                        border = BorderStroke(1.dp, if (isLiveConnected) C2Colors.StatusSuccess else C2Colors.GlassBorder),
                     )
                 }
 
@@ -866,7 +1101,8 @@ fun C2App(
                                             messages.addAll(
                                                 0,
                                                 older.map {
-                                                    C2ChatMessage(id = it.id, role = it.role, content = it.content, timestampMs = it.timestampMs)
+                                                    val cleanHist = if (it.role == "assistant") ReplySanitizer.stripLegacyQuotaPrefix(it.content) else it.content
+                                                    C2ChatMessage(id = it.id, role = it.role, content = cleanHist, timestampMs = it.timestampMs)
                                                 },
                                             )
                                         }
@@ -996,7 +1232,12 @@ fun C2App(
                         FilledIconButton(
                             modifier = Modifier.size(38.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = if (isLiveActive) C2Colors.StatusSuccess else Color(0xFF28164A),
+                                containerColor = when (runtimeState.geminiLiveState) {
+                                    GeminiLiveState.CONNECTED -> C2Colors.StatusSuccess
+                                    GeminiLiveState.CONNECTING, GeminiLiveState.RECONNECTING -> C2Colors.StatusWarning
+                                    GeminiLiveState.ERROR -> C2Colors.StatusError
+                                    GeminiLiveState.DISCONNECTED -> Color(0xFF28164A)
+                                },
                             ),
                             onClick = { toggleLiveVoice() },
                         ) {
@@ -1006,21 +1247,33 @@ fun C2App(
                         FilledIconButton(
                             modifier = Modifier.size(38.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = if (isListeningCmd) C2Colors.StatusWarning else Color(0xFF28164A),
+                                containerColor = when {
+                                    voiceMode == VoiceMode.GEMINI_LIVE && isLiveConnected -> C2Colors.StatusSuccess
+                                    voiceMode == VoiceMode.GEMINI_LIVE && isLiveSessionOpen -> C2Colors.StatusWarning
+                                    isListeningCmd -> C2Colors.StatusWarning
+                                    else -> Color(0xFF28164A)
+                                },
                             ),
                             onClick = {
-                                if (isListeningCmd) {
+                                if (voiceMode == VoiceMode.GEMINI_LIVE) {
+                                    toggleLiveVoice()
+                                } else if (isListeningCmd) {
                                     voiceEngine.stopListening()
                                 } else if (ensureMicPermissionOrPrompt()) {
-                                    if (isLiveActive) {
+                                    if (isLiveSessionOpen) {
                                         liveClient.stop()
-                                        isLiveActive = false
                                     }
                                     voiceEngine.startListening()
                                 }
                             },
                         ) {
-                            Icon(if (isListeningCmd) Icons.Default.MicOff else Icons.Default.Mic, "Voice Command", tint = Color.White, modifier = Modifier.size(18.dp))
+                            val micActiveIcon = (voiceMode == VoiceMode.GEMINI_LIVE && isLiveConnected) || isListeningCmd
+                            Icon(
+                                imageVector = if (micActiveIcon) Icons.Default.MicOff else Icons.Default.Mic,
+                                contentDescription = if (voiceMode == VoiceMode.GEMINI_LIVE) "Gemini Live Mic" else "Voice Command",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
 
                         OutlinedTextField(
@@ -1089,6 +1342,39 @@ fun C2App(
                 confirmDeferred = null
             },
         )
+    }
+}
+
+@Composable
+private fun StatusChipPill(
+    label: String,
+    value: String,
+    highlightColor: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color(0xFF150A2A),
+        border = BorderStroke(1.dp, highlightColor.copy(alpha = 0.75f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(highlightColor),
+            )
+            Text(
+                text = "$label: $value",
+                color = C2Colors.TextPrimary,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
     }
 }
 

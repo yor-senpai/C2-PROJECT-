@@ -26,6 +26,7 @@ data class AgentStepEvent(
 data class AgentRunResult(
     val reply: String,
     val notice: String? = null,
+    val routeNotice: SystemModelNotice? = null,
     val savedMemories: List<Pair<String, String>> = emptyList(),
     val usedModel: String? = null,
     val isError: Boolean = false,
@@ -70,6 +71,7 @@ class C2AgentLoop(
         transcript += "user" to userPrompt
 
         val notices = mutableListOf<String>()
+        var lastRouteNotice: SystemModelNotice? = null
         val extractedSaved = mutableListOf<Pair<String, String>>()
         var lastModel: String? = null
 
@@ -128,6 +130,7 @@ class C2AgentLoop(
 
             lastModel = turnResult.usedModel
             turnResult.notice?.let { notices += it }
+            lastRouteNotice = turnResult.routeNotice ?: lastRouteNotice
 
             val toolCall = parseToolCall(turnResult.text)
             if (toolCall == null) {
@@ -150,6 +153,7 @@ class C2AgentLoop(
                 return AgentRunResult(
                     reply = SecretPatterns.redact(clean),
                     notice = notices.distinct().joinToString(" ").ifBlank { null },
+                    routeNotice = lastRouteNotice,
                     savedMemories = extractedSaved,
                     usedModel = lastModel,
                     isError = false,

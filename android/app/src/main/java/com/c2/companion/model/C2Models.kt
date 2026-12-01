@@ -16,6 +16,51 @@ enum class RiskLevel {
     HIGH,
 }
 
+enum class VoiceMode(val label: String, val shortLabel: String) {
+    TEXT_CHAT_TTS("Text Chat + Gemini TTS", "Mode A · TTS"),
+    GEMINI_LIVE("Gemini Live (Audio-to-Audio)", "Mode B · Live"),
+}
+
+enum class AssistantRunState(val label: String) {
+    READY("Ready"),
+    BUSY("Busy"),
+    ERROR("Error"),
+}
+
+enum class WakeWordState(val label: String) {
+    DISABLED("Disabled"),
+    PERMISSION_REQUIRED("Permission Required"),
+    INITIALISING("Initialising"),
+    ACTIVE("Active"),
+    PAUSED("Paused"),
+    TRIGGERED("Triggered"),
+    ERROR("Error"),
+}
+
+enum class GeminiLiveState(val label: String) {
+    DISCONNECTED("Disconnected"),
+    CONNECTING("Connecting"),
+    CONNECTED("Connected"),
+    RECONNECTING("Reconnecting"),
+    ERROR("Error"),
+}
+
+enum class GeminiTtsState(val label: String) {
+    READY("Ready"),
+    LOADING("Loading"),
+    SPEAKING("Speaking"),
+    PAUSED("Paused"),
+    ERROR("Error"),
+}
+
+enum class MicOwnershipState(val label: String) {
+    AVAILABLE("Available"),
+    IN_USE_WAKE_WORD("In Use (Wake Word)"),
+    IN_USE_VOICE_COMMAND("In Use (Voice Cmd)"),
+    IN_USE_GEMINI_LIVE("In Use (Gemini Live)"),
+    PERMISSION_REQUIRED("Permission Required"),
+}
+
 enum class VoiceEngineKind(val displayName: String) {
     GEMINI_TTS("Gemini TTS"),
     GEMINI_LIVE("Gemini Live"),
@@ -108,8 +153,28 @@ object C2Defaults {
     const val LEGACY_ALIAS_MODEL = "gemini-flash-latest"
     const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts"
     const val FALLBACK_TTS_MODEL = "gemini-2.5-flash-preview-tts"
-    const val DEFAULT_LIVE_MODEL = "models/gemini-3.8-live"
+    const val DEFAULT_LIVE_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025"
     const val DEFAULT_LIVE_VOICE = "Aoede"
+
+    val LIVE_MODEL_CANDIDATES: List<String> = listOf(
+        "models/gemini-2.5-flash-native-audio-preview-12-2025",
+        "models/gemini-3.1-flash-live-preview",
+        "models/gemini-3.8-live",
+        "models/gemini-2.0-flash-live-001",
+    )
+
+    val CHAT_FALLBACK_CANDIDATES: List<String> = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3.8-flash",
+    )
+
+    val TTS_FALLBACK_CANDIDATES: List<String> = listOf(
+        "gemini-3.8-flash-tts",
+        "gemini-3.8-flash-lite-tts",
+        "gemini-2.5-flash-preview-tts",
+    )
 
     val GEMINI_VOICES: List<Pair<String, String>> = listOf(
         "Aoede" to "Breezy",

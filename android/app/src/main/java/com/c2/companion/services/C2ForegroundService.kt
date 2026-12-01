@@ -17,8 +17,10 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.c2.companion.MainActivity
 import com.c2.companion.mcp.C2McpServer
+import com.c2.companion.agent.C2RuntimeStateManager
 import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
+import com.c2.companion.model.WakeWordState
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tools.C2ToolRegistry
 import com.c2.companion.voice.C2WakeWordEngine
@@ -100,7 +102,10 @@ class C2ForegroundService : Service() {
                     },
                 )
             }
-            wakeWordEngine?.start()
+            val curWake = wakeWordEngine?.currentState()
+            if (curWake == WakeWordState.DISABLED || curWake == WakeWordState.ERROR || curWake == WakeWordState.PERMISSION_REQUIRED || curWake == null) {
+                wakeWordEngine?.start()
+            }
         } else {
             wakeWordEngine?.stop()
             wakeWordEngine = null
@@ -247,8 +252,11 @@ class C2ForegroundService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, C2ForegroundService::class.java).setAction(ACTION_STOP)
-            context.startService(intent)
+            C2RuntimeStateManager.updateWakeWord(WakeWordState.DISABLED, "Disabled")
+            if (isRunning.get()) {
+                val intent = Intent(context, C2ForegroundService::class.java).setAction(ACTION_STOP)
+                runCatching { context.startService(intent) }
+            }
         }
     }
 }

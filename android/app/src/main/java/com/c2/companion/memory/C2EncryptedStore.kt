@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.c2.companion.model.C2Defaults
+import com.c2.companion.model.VoiceMode
 import java.security.SecureRandom
 
 interface KeyValueStore {
@@ -173,6 +174,13 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
     fun getBackgroundServiceEnabled(): Boolean = getBoolean(KEY_BG_SERVICE_ENABLED, false)
     fun setBackgroundServiceEnabled(enabled: Boolean) = putBoolean(KEY_BG_SERVICE_ENABLED, enabled)
 
+    fun getVoiceMode(): VoiceMode {
+        val raw = getString(KEY_VOICE_MODE, VoiceMode.TEXT_CHAT_TTS.name)
+        return runCatching { VoiceMode.valueOf(raw) }.getOrDefault(VoiceMode.TEXT_CHAT_TTS)
+    }
+
+    fun setVoiceMode(mode: VoiceMode) = putString(KEY_VOICE_MODE, mode.name)
+
     fun getMcpToken(): String {
         val existing = getString(KEY_MCP_TOKEN, "")
         if (existing.isNotBlank()) return existing
@@ -206,6 +214,7 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
         private const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
         private const val KEY_BG_SERVICE_ENABLED = "bg_service_enabled"
+        private const val KEY_VOICE_MODE = "voice_mode"
 
         private val OBSOLETE_KEYS = listOf(
             "gemini_backup_api_key",

@@ -1,7 +1,12 @@
 package com.c2.companion.agent
 
 import com.c2.companion.model.C2AssistantStatus
+import com.c2.companion.model.GeminiLiveState
+import com.c2.companion.model.GeminiTtsState
+import com.c2.companion.model.MicOwnershipState
 import com.c2.companion.model.VoiceEngineKind
+import com.c2.companion.model.VoiceMode
+import com.c2.companion.model.WakeWordState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,13 +24,18 @@ data class C2LiveOverlayState(
     val audioLevel: Float = 0f,
     val activeVoiceEngine: VoiceEngineKind = VoiceEngineKind.GEMINI_TTS,
     val selectedVoiceName: String = "Aoede",
+    val voiceMode: VoiceMode = VoiceMode.TEXT_CHAT_TTS,
+    val wakeWordState: WakeWordState = WakeWordState.DISABLED,
+    val geminiLiveState: GeminiLiveState = GeminiLiveState.DISCONNECTED,
+    val geminiTtsState: GeminiTtsState = GeminiTtsState.READY,
+    val micState: MicOwnershipState = MicOwnershipState.AVAILABLE,
     val updatedAtMs: Long = System.currentTimeMillis(),
 )
 
 /**
- * Single real-time event bus driving both the main Assistant Card and the native
- * WindowManager Floating Status Board + Floating Assistant Control.
- * Never invents fake progress — reflects genuine tool, voice, and network states.
+ * Compatibility & tool-mapping facade backed by [C2RuntimeStateManager].
+ * Ensures legacy overlay observers and agent step reporters stay synchronized
+ * with the unified central runtime state manager.
  */
 object C2AgentEventBus {
     private val _state = MutableStateFlow(C2LiveOverlayState())
@@ -44,14 +54,21 @@ object C2AgentEventBus {
         isSpeaking: Boolean? = null,
         isBusy: Boolean? = null,
     ) {
+        C2RuntimeStateManager.updateAssistant(status = status, explanation = explanation, isBusy = isBusy)
+        val snap = C2RuntimeStateManager.state.value
         _state.update { cur ->
             cur.copy(
                 status = status,
                 headline = status.headline,
-                explanation = explanation.ifBlank { status.defaultExplanation }.take(120),
-                isListening = isListening ?: cur.isListening,
-                isSpeaking = isSpeaking ?: cur.isSpeaking,
-                isBusy = isBusy ?: cur.isBusy,
+                explanation = explanation.ifBlank { status.defaultExplanation }.take(140),
+                isListening = isListening ?: (snap.micState == MicOwnershipState.IN_USE_GEMINI_LIVE || snap.micState == MicOwnershipState.IN_USE_VOICE_COMMAND),
+                isSpeaking = isSpeaking ?: (snap.geminiTtsState == GeminiTtsState.SPEAKING),
+                isBusy = isBusy ?: (snap.assistantState == com.c2.companion.model.AssistantRunState.BUSY),
+                wakeWordState = snap.wakeWordState,
+                geminiLiveState = snap.geminiLiveState,
+                geminiTtsState = snap.geminiTtsState,
+                micState = snap.micState,
+                voiceMode = snap.voiceMode,
                 updatedAtMs = System.currentTimeMillis(),
             )
         }
@@ -61,6 +78,7 @@ object C2AgentEventBus {
         engine: VoiceEngineKind,
         voiceName: String,
     ) {
+        C2RuntimeStateManager.updateVoiceMeta(engine, voiceName)
         _state.update { cur ->
             cur.copy(
                 activeVoiceEngine = engine,
@@ -71,6 +89,7 @@ object C2AgentEventBus {
     }
 
     fun updateAudioLevel(level: Float) {
+        C2RuntimeStateManager.updateAudioLevel(level)
         val clamped = level.coerceIn(0f, 1f)
         _state.update { cur ->
             if (kotlin.math.abs(cur.audioLevel - clamped) < 0.03f && clamped != 0f) cur
@@ -80,6 +99,7 @@ object C2AgentEventBus {
 
     fun setPaused(paused: Boolean) {
         pauseRequested = paused
+        C2RuntimeStateManager.setPaused(paused)
         _state.update { cur ->
             cur.copy(
                 isPaused = paused,
@@ -112,8 +132,6 @@ object C2AgentEventBus {
             C2AssistantStatus.SCROLLING to "Scrolling the active view..."
         "read_notifications", "resolve_contact", "get_device_status" ->
             C2AssistantStatus.SEARCHING to "Searching for the information..."
-        "tap", "double_tap", "long_press", "swipe", "press_back", "press_home", "press_enter", "open_notifications", "system_intent", "clipboard", "save_memory" ->
-            C2AssistantStatus.EXECUTING to "Running `$toolName`..."
         else ->
             C2AssistantStatus.EXECUTING to "Running `$toolName`..."
     }

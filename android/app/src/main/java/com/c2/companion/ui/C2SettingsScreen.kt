@@ -73,10 +73,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.c2.companion.agent.C2RuntimeStateManager
 import com.c2.companion.agent.LlmClient
 import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
 import com.c2.companion.model.C2Defaults
+import com.c2.companion.model.VoiceMode
+import com.c2.companion.model.WakeWordState
 import com.c2.companion.overlay.C2OverlayService
 import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.permissions.C2PermissionHelper
@@ -116,6 +119,7 @@ fun C2SettingsScreen(
     var ttsModel by remember { mutableStateOf(store.getTtsModel()) }
     var liveModel by remember { mutableStateOf(store.getLiveModel()) }
 
+    var voiceMode by remember { mutableStateOf(store.getVoiceMode()) }
     var language by remember { mutableStateOf(store.getPreferredLanguage()) }
     var selectedVoice by remember { mutableStateOf(store.getLiveVoice()) }
     var ttsSpeed by remember { mutableFloatStateOf(store.getTtsSpeed()) }
@@ -141,6 +145,7 @@ fun C2SettingsScreen(
 
     var permHealth by remember { mutableStateOf(C2PermissionHelper.inspect(context, store)) }
     val diagnostic by llmClient.diagnosticState.collectAsState()
+    val runtimeState by C2RuntimeStateManager.state.collectAsState()
     val perfSnapshot = remember(perfMode) { DevicePerformanceProfile.detect(context, perfMode) }
 
     fun refreshPermissions() {
@@ -164,6 +169,8 @@ fun C2SettingsScreen(
         store.setFallbackModel(fallbackModel)
         store.setTtsModel(ttsModel)
         store.setLiveModel(liveModel)
+        store.setVoiceMode(voiceMode)
+        C2RuntimeStateManager.setVoiceMode(voiceMode)
         store.setPreferredLanguage(language)
         store.setLiveVoice(selectedVoice)
         store.setTtsSpeed(ttsSpeed)
@@ -429,8 +436,28 @@ fun C2SettingsScreen(
                 item {
                     SettingsSectionCard(
                         title = "2. Gemini Voice Studio",
-                        subtitle = "Active Voice: $selectedVoice · Gemini Cloud Audio",
+                        subtitle = "${voiceMode.label} · Active Voice: $selectedVoice",
                     ) {
+                        Text("Default Microphone Voice Mode", color = C2Colors.TextMuted, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VoiceMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = voiceMode == mode,
+                                    onClick = {
+                                        voiceMode = mode
+                                        store.setVoiceMode(mode)
+                                        C2RuntimeStateManager.setVoiceMode(mode)
+                                    },
+                                    label = { Text(mode.shortLabel, fontSize = 12.sp) },
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Gemini Live Runtime: ${runtimeState.geminiLiveState.label} (${runtimeState.geminiLiveDetail})",
+                            color = C2Colors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+
                         Text("Spoken Language", color = C2Colors.TextMuted, fontSize = 12.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("hinglish" to "Hinglish", "hi" to "Hindi", "en" to "English").forEach { (id, label) ->
@@ -562,14 +589,18 @@ fun C2SettingsScreen(
 
                         SettingsSwitchRow(
                             title = "Wake Word ('Hey C2')",
-                            subtitle = if (permHealth.microphoneGranted) "Active state synced with mic" else "Microphone permission required first",
-                            checked = wakeWordEnabled && permHealth.microphoneGranted,
+                            subtitle = "Runtime State: ${runtimeState.wakeWordState.label} · ${runtimeState.wakeWordDetail}",
+                            checked = wakeWordEnabled,
                             onCheckedChange = { desired ->
+                                wakeWordEnabled = desired
+                                store.setWakeWordEnabled(desired)
                                 if (desired && !permHealth.microphoneGranted) {
+                                    C2RuntimeStateManager.updateWakeWord(WakeWordState.PERMISSION_REQUIRED, "Microphone permission required")
                                     onRequestMicAndNotif()
                                 } else {
-                                    wakeWordEnabled = desired
-                                    store.setWakeWordEnabled(desired)
+                                    if (desired) bgServiceEnabled = true
+                                    store.setBackgroundServiceEnabled(bgServiceEnabled)
+                                    onSaved()
                                 }
                             },
                         )
@@ -602,27 +633,51 @@ fun C2SettingsScreen(
 
                 // SECTION 4: WAKE WORD
                 item {
+                    val wakeStatusColor = when (runtimeState.wakeWordState) {
+                        WakeWordState.ACTIVE, WakeWordState.TRIGGERED -> C2Colors.StatusSuccess
+                        WakeWordState.PAUSED, WakeWordState.INITIALISING -> C2Colors.StatusWarning
+                        WakeWordState.PERMISSION_REQUIRED, WakeWordState.ERROR -> C2Colors.StatusError
+                        WakeWordState.DISABLED -> C2Colors.TextMuted
+                    }
                     SettingsSectionCard(
                         title = "4. Wake Word ('Hey C2' / 'Wake up C2')",
-                        subtitle = if (wakeWordEnabled && permHealth.microphoneGranted) "Enabled · Local On-Device Detection" else "Disabled · Microphone Released",
+                        subtitle = "Runtime State: ${runtimeState.wakeWordState.label} · ${runtimeState.wakeWordDetail}",
                     ) {
+                        Text(
+                            text = "Detector Status: ${runtimeState.wakeWordState.label}",
+                            color = wakeStatusColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
                         SettingsSwitchRow(
                             title = "Enable 'Hey C2' & 'Wake up C2'",
-                            subtitle = "Starts foreground service ONLY when enabled; never streams continuous audio to Gemini.",
-                            checked = wakeWordEnabled && permHealth.microphoneGranted,
+                            subtitle = "Starts foreground VAD + local detector ONLY when enabled; never streams audio to Gemini continuously.",
+                            checked = wakeWordEnabled,
                             onCheckedChange = { enable ->
+                                wakeWordEnabled = enable
+                                store.setWakeWordEnabled(enable)
                                 if (enable && !permHealth.microphoneGranted) {
+                                    C2RuntimeStateManager.updateWakeWord(WakeWordState.PERMISSION_REQUIRED, "Microphone permission required")
                                     onRequestMicAndNotif()
                                 } else {
-                                    wakeWordEnabled = enable
                                     if (enable) bgServiceEnabled = true
+                                    store.setBackgroundServiceEnabled(bgServiceEnabled)
+                                    onSaved()
                                 }
                             },
                         )
+                        if (runtimeState.wakeWordState == WakeWordState.PERMISSION_REQUIRED || !permHealth.microphoneGranted) {
+                            OutlinedButton(onClick = {
+                                onRequestMicAndNotif()
+                                C2PermissionHelper.openAppDetailsSettings(context)
+                            }) {
+                                Text("Open Android Microphone Settings", fontSize = 12.sp)
+                            }
+                        }
                         Text(
-                            text = "• Privacy guarantee: On-device speech spotting only; audio is only sent to Gemini after a wake phrase triggers.\n" +
-                                "• A visible Microphone indicator stays shown in the Android notification shade whenever active.\n" +
-                                "• Automatically stops listening and frees the mic when switched OFF or when C2 goes to sleep.",
+                            text = "• State Machine: Disabled → Permission Required → Initialising → Active ↔ Paused → Triggered.\n" +
+                                "• Yields microphone immediately when Gemini Live or Voice Command starts, and resumes automatically afterward.\n" +
+                                "• Releases AudioRecord & stops service cleanly when switched OFF or when C2 goes to sleep.",
                             color = C2Colors.TextMuted,
                             fontSize = 11.sp,
                             lineHeight = 16.sp,

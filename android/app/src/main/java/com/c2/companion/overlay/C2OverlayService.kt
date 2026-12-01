@@ -25,9 +25,15 @@ import android.widget.TextView
 import com.c2.companion.MainActivity
 import com.c2.companion.R
 import com.c2.companion.agent.C2AgentEventBus
-import com.c2.companion.agent.C2LiveOverlayState
+import com.c2.companion.agent.C2RuntimeSnapshot
+import com.c2.companion.agent.C2RuntimeStateManager
 import com.c2.companion.memory.C2EncryptedStore
-import com.c2.companion.model.C2AssistantStatus
+import com.c2.companion.model.AssistantRunState
+import com.c2.companion.model.GeminiLiveState
+import com.c2.companion.model.GeminiTtsState
+import com.c2.companion.model.MicOwnershipState
+import com.c2.companion.model.VoiceMode
+import com.c2.companion.model.WakeWordState
 import com.c2.companion.perf.C2EffectiveTier
 import com.c2.companion.perf.DevicePerformanceProfile
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +69,7 @@ class C2OverlayService : Service() {
 
     private var boardStatusTitle: TextView? = null
     private var boardExplanation: TextView? = null
+    private var boardSubsystemsText: TextView? = null
     private var boardEngineBadge: TextView? = null
     private var boardWaveform: OverlayWaveformView? = null
 
@@ -87,7 +94,7 @@ class C2OverlayService : Service() {
         isShowing.set(true)
 
         serviceScope.launch {
-            C2AgentEventBus.state.collectLatest { st ->
+            C2RuntimeStateManager.state.collectLatest { st ->
                 renderOverlayState(st)
             }
         }
@@ -282,8 +289,23 @@ class C2OverlayService : Service() {
         }
         boardExplanation = explainTxt
 
+        val subsystemsTxt = TextView(this).apply {
+            text = "Assistant: Ready · Wake Word: Disabled\nLive: Disconnected · TTS: Ready · Mic: Available"
+            setTextColor(Color.parseColor("#C4B5FD"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(4f)
+            }
+        }
+        boardSubsystemsText = subsystemsTxt
+
         val engineTxt = TextView(this).apply {
-            text = "Gemini TTS · Aoede"
+            text = "Mode A · TTS · Aoede"
             setTextColor(Color.parseColor("#A78BFA"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             maxLines = 1
@@ -299,6 +321,7 @@ class C2OverlayService : Service() {
 
         board.addView(topRow)
         board.addView(explainTxt)
+        board.addView(subsystemsTxt)
         board.addView(engineTxt)
         statusBoardView = board
 
@@ -397,36 +420,57 @@ class C2OverlayService : Service() {
         }
     }
 
-    private fun renderOverlayState(st: C2LiveOverlayState) {
+    private fun renderOverlayState(st: C2RuntimeSnapshot) {
         val compactTag = when {
             st.isPaused -> "Paused"
-            st.isSpeaking -> "Speaking"
-            st.isListening -> "Listening"
-            st.isBusy -> st.status.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
-            st.status == C2AssistantStatus.ERROR -> "Error"
-            st.status == C2AssistantStatus.NEEDS_PERMISSION -> "Permission"
-            else -> "C2 Ready"
+            st.geminiLiveState == GeminiLiveState.CONNECTED && st.geminiTtsState == GeminiTtsState.SPEAKING -> "Live · Speaking"
+            st.geminiLiveState == GeminiLiveState.CONNECTED -> "Live · Listening"
+            st.geminiLiveState == GeminiLiveState.CONNECTING || st.geminiLiveState == GeminiLiveState.RECONNECTING -> "Live Connecting"
+            st.geminiLiveState == GeminiLiveState.ERROR -> "Live Error"
+            st.geminiTtsState == GeminiTtsState.SPEAKING -> "TTS Speaking"
+            st.micState == MicOwnershipState.IN_USE_VOICE_COMMAND -> "Listening"
+            st.assistantState == AssistantRunState.BUSY -> st.assistantSubStatus.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+            st.assistantState == AssistantRunState.ERROR -> "Error"
+            st.wakeWordState == WakeWordState.ACTIVE -> "Wake Active"
+            else -> "Ready"
         }
         controlActivityText?.text = compactTag
         pauseBtn?.text = if (st.isPaused) "▶" else "⏸"
 
         val dotColor = when {
             st.isPaused -> "#FBBF24"
-            st.isSpeaking -> "#34D399"
-            st.isListening -> "#38BDF8"
-            st.status == C2AssistantStatus.ERROR -> "#F87171"
-            st.status == C2AssistantStatus.NEEDS_PERMISSION -> "#FBBF24"
-            st.isBusy -> "#C084FC"
+            st.geminiLiveState == GeminiLiveState.ERROR || st.assistantState == AssistantRunState.ERROR -> "#F87171"
+            st.geminiLiveState == GeminiLiveState.CONNECTED -> "#34D399"
+            st.geminiTtsState == GeminiTtsState.SPEAKING -> "#34D399"
+            st.micState == MicOwnershipState.IN_USE_VOICE_COMMAND -> "#38BDF8"
+            st.wakeWordState == WakeWordState.PERMISSION_REQUIRED || st.micState == MicOwnershipState.PERMISSION_REQUIRED -> "#FBBF24"
+            st.wakeWordState == WakeWordState.ACTIVE -> "#34D399"
+            st.assistantState == AssistantRunState.BUSY -> "#C084FC"
             else -> "#A78BFA"
         }
         (indicatorDot?.background as? GradientDrawable)?.setColor(Color.parseColor(dotColor))
 
-        boardStatusTitle?.text = st.headline
-        boardExplanation?.text = st.explanation
-        boardEngineBadge?.text = "${st.activeVoiceEngine.displayName} · ${st.selectedVoiceName}"
+        boardStatusTitle?.text = "${st.assistantHeadline} (${st.assistantState.label})"
+        boardExplanation?.text = when {
+            st.geminiLiveState == GeminiLiveState.ERROR -> st.geminiLiveDetail
+            st.geminiLiveState == GeminiLiveState.CONNECTED -> st.geminiLiveDetail
+            else -> st.assistantExplanation
+        }
+        boardSubsystemsText?.text = buildString {
+            append("Wake: ${st.wakeWordState.label} · Live: ${st.geminiLiveState.label}\n")
+            append("TTS: ${st.geminiTtsState.label} · Mic: ${st.micState.label}")
+        }
+        boardEngineBadge?.text = buildString {
+            append("${st.voiceMode.shortLabel} · ${st.selectedVoiceName} · ${st.activeChatModel}")
+            st.systemModelNotice?.let { append(" (${it.category})") }
+        }
 
+        val signalActive = st.micState == MicOwnershipState.IN_USE_GEMINI_LIVE ||
+            st.micState == MicOwnershipState.IN_USE_VOICE_COMMAND ||
+            st.geminiTtsState == GeminiTtsState.SPEAKING ||
+            st.assistantState == AssistantRunState.BUSY
         boardWaveform?.updateSignal(
-            active = st.isListening || st.isSpeaking || st.isBusy,
+            active = signalActive,
             level = st.audioLevel,
         )
     }

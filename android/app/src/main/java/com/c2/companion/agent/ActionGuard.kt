@@ -132,11 +132,25 @@ object ReplySanitizer {
         }.toList()
     }
 
+    private val legacyQuotaPrefixRegex = Regex(
+        """^\[(?:Switched model from|Primary model had quota)[^\]]*\]\s*""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun stripLegacyQuotaPrefix(text: String): String {
+        var cleaned = text.trim()
+        while (legacyQuotaPrefixRegex.containsMatchIn(cleaned)) {
+            cleaned = cleaned.replace(legacyQuotaPrefixRegex, "").trim()
+        }
+        return cleaned
+    }
+
     fun sanitizeFinalReply(raw: String): String {
         return raw
             .replace(memoryTagRegex, "")
             .replace(fencedJsonToolRegex, "")
             .replace(inlineThoughtRegex, "")
+            .let { stripLegacyQuotaPrefix(it) }
             .replace(Regex("""\n{3,}"""), "\n\n")
             .trim()
     }

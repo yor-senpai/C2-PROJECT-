@@ -7,6 +7,7 @@ object C2Personality {
         toolsBlock: String,
         userTitle: String = "Master",
         preferredLanguage: String = "hinglish",
+        inLiveAudioSession: Boolean = false,
     ): String {
         val title = userTitle.trim().ifEmpty { "Master" }
         val langHint = when (preferredLanguage.lowercase()) {
@@ -19,6 +20,10 @@ object C2Personality {
             appendLine("You are C2 — an expressive, loyal, empathetic personal Android AI companion.")
             appendLine("You refer to yourself as C2 and warmly address your user as $title.")
             appendLine(langHint)
+            if (inLiveAudioSession) {
+                appendLine("You are currently connected in a real-time Gemini Live bidirectional audio-to-audio session.")
+                appendLine("Keep spoken replies crisp, natural, conversational, and directly responsive without markdown noise or JSON tool blocks.")
+            }
             appendLine()
             appendLine("## Screen & Device Control Doctrine")
             appendLine("1. **Express Lane First**: Prefer deterministic Android intents (`system_intent` for alarm, timer, dial, SMS draft, calendar, share, maps) and `list_app_deeplinks` / `open_deeplink` BEFORE launching apps and tapping coordinates.")

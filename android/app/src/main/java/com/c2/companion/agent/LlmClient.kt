@@ -71,10 +71,27 @@ data class HttpErrorClassification(
     val categoryLabel: String,
 )
 
+data class VerifiedGeminiModel(
+    val name: String,
+    val displayName: String,
+    val supportedMethods: Set<String>,
+) {
+    fun supportsGenerateContent(): Boolean = supportedMethods.contains("generateContent")
+    fun supportsBidiLive(): Boolean = supportedMethods.contains("bidiGenerateContent")
+}
+
+data class ModelCooldownEntry(
+    val model: String,
+    val cooldownUntilMs: Long,
+    val errorKind: GeminiErrorKind,
+    val reasonLabel: String,
+)
+
 data class LlmTurnResult(
     val text: String,
     val usedModel: String,
     val notice: String? = null,
+    val routeNotice: SystemModelNotice? = null,
 )
 
 data class ApiVerificationReport(
@@ -83,6 +100,7 @@ data class ApiVerificationReport(
     val listedModelsCount: Int,
     val chatModelAvailable: Boolean,
     val ttsModelAvailable: Boolean,
+    val liveModelsAvailable: List<String> = emptyList(),
     val summary: String,
 )
 
@@ -111,9 +129,41 @@ class LlmClient(
     private val json = Json { ignoreUnknownKeys = true }
     private val requestMutex = Mutex()
     private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<LlmTurnResult>>()
+    private val modelCooldowns = ConcurrentHashMap<String, ModelCooldownEntry>()
+    private val cachedCatalogByKey = ConcurrentHashMap<Int, Pair<Long, List<VerifiedGeminiModel>>>()
 
     private val _diagnosticState = MutableStateFlow<ApiDiagnosticSnapshot?>(null)
     val diagnosticState: StateFlow<ApiDiagnosticSnapshot?> = _diagnosticState.asStateFlow()
+
+    fun activeCooldownFor(apiKey: String, model: String): ModelCooldownEntry? {
+        val key = "${apiKey.trim().hashCode()}|${model.trim()}"
+        val entry = modelCooldowns[key] ?: return null
+        if (System.currentTimeMillis() >= entry.cooldownUntilMs) {
+            modelCooldowns.remove(key, entry)
+            return null
+        }
+        return entry
+    }
+
+    fun clearCooldown(apiKey: String, model: String) {
+        modelCooldowns.remove("${apiKey.trim().hashCode()}|${model.trim()}")
+    }
+
+    internal fun recordCooldownForTest(
+        apiKey: String,
+        model: String,
+        errorKind: GeminiErrorKind,
+        reasonLabel: String,
+        cooldownMs: Long,
+    ) {
+        val key = "${apiKey.trim().hashCode()}|${model.trim()}"
+        modelCooldowns[key] = ModelCooldownEntry(
+            model = model.trim(),
+            cooldownUntilMs = System.currentTimeMillis() + cooldownMs,
+            errorKind = errorKind,
+            reasonLabel = reasonLabel,
+        )
+    }
 
     suspend fun generate(
         primaryKey: String,
@@ -169,18 +219,47 @@ class LlmClient(
         inlineImageBase64: String?,
         onStatusNotice: ((String) -> Unit)?,
     ): LlmTurnResult = withContext(Dispatchers.IO) {
-        val modelsToTry = buildList {
-            add(model.trim().ifEmpty { C2Defaults.DEFAULT_CHAT_MODEL })
-            val fb = fallbackModel.trim()
-            if (fb.isNotEmpty() && fb !in this) add(fb)
+        val requestedPrimary = model.trim().ifEmpty { C2Defaults.DEFAULT_CHAT_MODEL }
+        val configuredFallback = fallbackModel.trim()
+
+        // Dynamically resolve verified generateContent models for fallback safety (best-effort cached)
+        val catalog = runCatching { fetchVerifiedCatalog(cleanKey) }.getOrDefault(emptyList())
+        val supportedGenNames = catalog.filter { it.supportsGenerateContent() }.map { it.name }.toSet()
+
+        val fallbackCandidates = buildList {
+            if (configuredFallback.isNotEmpty() && configuredFallback != requestedPrimary) {
+                if (supportedGenNames.isEmpty() || configuredFallback in supportedGenNames) {
+                    add(configuredFallback)
+                }
+            }
+            for (cand in C2Defaults.CHAT_FALLBACK_CANDIDATES) {
+                if (cand != requestedPrimary && cand !in this) {
+                    if (supportedGenNames.isNotEmpty() && cand in supportedGenNames) {
+                        add(cand)
+                    }
+                }
+            }
         }
 
+        val activeCooldown = activeCooldownFor(cleanKey, requestedPrimary)
+        val modelsToTry = buildList {
+            if (activeCooldown == null || fallbackCandidates.isEmpty()) {
+                add(requestedPrimary)
+            }
+            addAll(fallbackCandidates)
+            if (activeCooldown != null && requestedPrimary !in this) {
+                // Keep primary as last-resort recovery probe if all fallbacks also fail
+                add(requestedPrimary)
+            }
+        }.distinct()
+
         var lastError: Throwable? = null
-        val notices = mutableListOf<String>()
+        var fallbackReason: String? = activeCooldown?.reasonLabel
 
         requestMutex.withLock {
             for ((modelIdx, candidateModel) in modelsToTry.withIndex()) {
-                val maxAttempts = if (modelIdx == 0) 3 else 1
+                val isPrimaryCandidate = candidateModel == requestedPrimary
+                val maxAttempts = if (isPrimaryCandidate && modelIdx == 0) 2 else 1
                 for (attempt in 1..maxAttempts) {
                     try {
                         val started = System.currentTimeMillis()
@@ -192,9 +271,26 @@ class LlmClient(
                             inlineImageBase64 = inlineImageBase64,
                         )
                         val elapsed = System.currentTimeMillis() - started
-                        if (candidateModel != modelsToTry.first()) {
-                            notices += "Primary model had quota/availability limit; responded with '$candidateModel' under your Primary API key."
+
+                        val routeNotice = if (!isPrimaryCandidate) {
+                            val reason = fallbackReason ?: "Unavailable"
+                            val notice = SystemModelNotice(
+                                noticeKey = "fallback:$requestedPrimary->$candidateModel:$reason",
+                                category = reason,
+                                message = "Primary model '$requestedPrimary' unavailable ($reason). Using '$candidateModel'.",
+                                primaryModel = requestedPrimary,
+                                activeModel = candidateModel,
+                                recoverable = true,
+                            )
+                            C2RuntimeStateManager.publishSystemModelNotice(notice)
+                            notice
+                        } else {
+                            clearCooldown(cleanKey, requestedPrimary)
+                            C2RuntimeStateManager.clearSystemModelNotice()
+                            C2RuntimeStateManager.setActiveChatModel(candidateModel)
+                            null
                         }
+
                         _diagnosticState.value = ApiDiagnosticSnapshot(
                             connected = true,
                             statusLabel = "Connected",
@@ -204,7 +300,8 @@ class LlmClient(
                         return@withContext LlmTurnResult(
                             text = text,
                             usedModel = candidateModel,
-                            notice = notices.distinct().joinToString(" ").ifBlank { null },
+                            notice = routeNotice?.message,
+                            routeNotice = routeNotice,
                         )
                     } catch (ce: CancellationException) {
                         throw ce
@@ -237,8 +334,12 @@ class LlmClient(
                         // Respect Retry-After with bounded exponential backoff on transient RPM/5xx
                         if (info.retryableSameKey && attempt < maxAttempts) {
                             val backoffMs = calculateBackoffMs(attempt, info.retryAfterMs)
-                            // If Google tells us to wait > 8s, surface immediately so UI shows manual Retry countdown instead of hanging on 2GB RAM
                             if (info.retryAfterMs > MAX_INLINE_WAIT_MS) {
+                                recordCooldown(cleanKey, candidateModel, info)
+                                if (info.shouldTryFallbackModel && modelIdx < modelsToTry.lastIndex) {
+                                    fallbackReason = info.categoryLabel
+                                    break
+                                }
                                 throw e
                             }
                             onStatusNotice?.invoke("${info.categoryLabel}: waiting ${(backoffMs + 500) / 1000}s before retry...")
@@ -246,9 +347,12 @@ class LlmClient(
                             continue
                         }
 
+                        // Record cooldown so we don't repeat doomed requests +Notices on every turn
+                        recordCooldown(cleanKey, candidateModel, info)
+
                         // Model-level fallback on SAME Primary Key only when eligible
                         if (info.shouldTryFallbackModel && modelIdx < modelsToTry.lastIndex) {
-                            notices += "Switched model from '$candidateModel' (${info.categoryLabel}) to fallback model."
+                            fallbackReason = info.categoryLabel
                             break
                         }
 
@@ -274,6 +378,59 @@ class LlmClient(
         throw (lastError ?: IllegalStateException("Gemini request failed."))
     }
 
+    private fun recordCooldown(apiKey: String, model: String, info: HttpErrorClassification) {
+        val durationMs = when (info.kind) {
+            GeminiErrorKind.QUOTA_EXHAUSTED_DAY -> info.retryAfterMs.coerceAtLeast(15 * 60_000L)
+            GeminiErrorKind.QUOTA_LIMIT_ZERO, GeminiErrorKind.MODEL_NOT_FOUND -> 30 * 60_000L
+            GeminiErrorKind.RATE_LIMIT_MINUTE, GeminiErrorKind.SERVER_OVERLOADED -> info.retryAfterMs.coerceAtLeast(15_000L)
+            else -> return
+        }
+        val key = "${apiKey.trim().hashCode()}|${model.trim()}"
+        modelCooldowns[key] = ModelCooldownEntry(
+            model = model.trim(),
+            cooldownUntilMs = System.currentTimeMillis() + durationMs,
+            errorKind = info.kind,
+            reasonLabel = info.categoryLabel,
+        )
+    }
+
+    suspend fun probeAndRecoverPrimaryModel(
+        primaryKey: String,
+        primaryModel: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanKey = primaryKey.trim()
+        val target = primaryModel.trim().ifEmpty { C2Defaults.DEFAULT_CHAT_MODEL }
+        if (cleanKey.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("Primary Gemini API key missing."))
+        }
+        return@withContext try {
+            val started = System.currentTimeMillis()
+            executeSingleRequest(
+                apiKey = cleanKey,
+                model = target,
+                systemInstruction = "Health check",
+                messages = listOf("user" to "OK"),
+                inlineImageBase64 = null,
+            )
+            val elapsed = System.currentTimeMillis() - started
+            clearCooldown(cleanKey, target)
+            C2RuntimeStateManager.clearSystemModelNotice()
+            C2RuntimeStateManager.setActiveChatModel(target)
+            _diagnosticState.value = ApiDiagnosticSnapshot(
+                connected = true,
+                statusLabel = "Connected",
+                detail = "Primary model '$target' recovered (${elapsed}ms).",
+                activeModel = target,
+            )
+            Result.success("Primary model '$target' recovered (${elapsed}ms).")
+        } catch (e: LlmHttpException) {
+            recordCooldown(cleanKey, target, e.classification)
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun verifyApiKey(
         primaryKey: String,
         chatModel: String = C2Defaults.DEFAULT_CHAT_MODEL,
@@ -288,8 +445,8 @@ class LlmClient(
         val targetTts = ttsModel.trim().ifEmpty { C2Defaults.DEFAULT_TTS_MODEL }
 
         // Step 1: Query /v1beta/models with Primary Key to verify project access & available models
-        val listedModels = runCatching { fetchAvailableModelNames(cleanKey) }
-        val modelList = listedModels.getOrElse { err ->
+        val catalogResult = runCatching { fetchVerifiedCatalog(cleanKey, forceRefresh = true) }
+        val catalog = catalogResult.getOrElse { err ->
             if (err is LlmHttpException) {
                 _diagnosticState.value = ApiDiagnosticSnapshot(
                     connected = false,
@@ -304,8 +461,9 @@ class LlmClient(
             emptyList()
         }
 
-        val chatListed = modelList.any { it.equals(targetChat, ignoreCase = true) }
-        val ttsListed = modelList.any { it.equals(targetTts, ignoreCase = true) }
+        val chatListed = catalog.any { it.name.equals(targetChat, ignoreCase = true) && it.supportsGenerateContent() }
+        val ttsListed = catalog.any { it.name.equals(targetTts, ignoreCase = true) && it.supportsGenerateContent() }
+        val liveModels = catalog.filter { it.supportsBidiLive() }.map { "models/${it.name}" }
 
         // Step 2: Execute lightweight inference test on selected Primary Chat Model
         val startMs = System.currentTimeMillis()
@@ -333,12 +491,19 @@ class LlmClient(
                 val rawBody = resp.body?.string().orEmpty()
                 val latency = System.currentTimeMillis() - startMs
                 if (resp.isSuccessful) {
-                    val ttsNote = if (modelList.isNotEmpty() && !ttsListed) {
-                        " · Note: '$targetTts' not in project model list."
+                    clearCooldown(cleanKey, targetChat)
+                    C2RuntimeStateManager.clearSystemModelNotice()
+                    val ttsNote = if (catalog.isNotEmpty() && !ttsListed) {
+                        " · Note: '$targetTts' not in project list."
                     } else {
                         " · TTS ready ($targetTts)"
                     }
-                    val summary = "Connected ($targetChat · ${latency}ms · ${modelList.size} project models$ttsNote)"
+                    val liveNote = if (liveModels.isNotEmpty()) {
+                        " · Live: ${liveModels.first().removePrefix("models/")}"
+                    } else {
+                        ""
+                    }
+                    val summary = "Connected ($targetChat · ${latency}ms · ${catalog.size} models$ttsNote$liveNote)"
                     _diagnosticState.value = ApiDiagnosticSnapshot(
                         connected = true,
                         statusLabel = "Verified",
@@ -349,9 +514,10 @@ class LlmClient(
                         ApiVerificationReport(
                             primaryModelVerified = targetChat,
                             latencyMs = latency,
-                            listedModelsCount = modelList.size,
+                            listedModelsCount = catalog.size,
                             chatModelAvailable = chatListed || true,
                             ttsModelAvailable = ttsListed,
+                            liveModelsAvailable = liveModels,
                             summary = summary,
                         ),
                     )
@@ -388,10 +554,25 @@ class LlmClient(
         }
     }
 
-    private suspend fun fetchAvailableModelNames(cleanKey: String): List<String> {
+    suspend fun findVerifiedBidiModels(cleanKey: String): List<String> = withContext(Dispatchers.IO) {
+        val catalog = runCatching { fetchVerifiedCatalog(cleanKey) }.getOrDefault(emptyList())
+        catalog.filter { it.supportsBidiLive() }.map { "models/${it.name}" }
+    }
+
+    suspend fun fetchVerifiedCatalog(
+        cleanKey: String,
+        forceRefresh: Boolean = false,
+    ): List<VerifiedGeminiModel> {
+        val trimmed = cleanKey.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val keyHash = trimmed.hashCode()
+        val cached = cachedCatalogByKey[keyHash]
+        if (!forceRefresh && cached != null && System.currentTimeMillis() - cached.first < 5 * 60_000L) {
+            return cached.second
+        }
         val req = Request.Builder()
-            .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=50")
-            .header("x-goog-api-key", cleanKey)
+            .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100")
+            .header("x-goog-api-key", trimmed)
             .get()
             .build()
         executeCancellableCall(httpClient.newCall(req)).use { resp ->
@@ -405,11 +586,9 @@ class LlmClient(
                     ),
                 )
             }
-            val root = json.parseToJsonElement(body).jsonObject
-            val models = root["models"]?.jsonArray ?: JsonArray(emptyList())
-            return models.mapNotNull {
-                it.jsonObject["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")
-            }
+            val parsed = parseVerifiedModelCatalog(body)
+            cachedCatalogByKey[keyHash] = System.currentTimeMillis() to parsed
+            return parsed
         }
     }
 
@@ -525,6 +704,23 @@ class LlmClient(
 
     companion object {
         private const val MAX_INLINE_WAIT_MS = 6000L
+
+        fun parseVerifiedModelCatalog(rawBody: String): List<VerifiedGeminiModel> {
+            return runCatching {
+                val root = Json.parseToJsonElement(rawBody).jsonObject
+                val models = root["models"]?.jsonArray ?: JsonArray(emptyList())
+                models.mapNotNull { elem ->
+                    val obj = elem.jsonObject
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/") ?: return@mapNotNull null
+                    val display = obj["displayName"]?.jsonPrimitive?.contentOrNull ?: name
+                    val methods = obj["supportedGenerationMethods"]?.jsonArray
+                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        ?.toSet()
+                        ?: emptySet()
+                    VerifiedGeminiModel(name = name, displayName = display, supportedMethods = methods)
+                }
+            }.getOrDefault(emptyList())
+        }
 
         internal fun calculateBackoffMs(attempt: Int, retryAfterMs: Long): Long {
             val base = when {
