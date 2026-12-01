@@ -3,19 +3,11 @@ package com.c2.companion.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -26,19 +18,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -47,390 +34,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.c2.companion.accessibility.C2AccessibilityService
-import com.c2.companion.agent.LlmClient
 import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
-import com.c2.companion.model.C2Defaults
 import com.c2.companion.model.C2MemoryItem
 import com.c2.companion.model.C2PendingConfirmation
 import com.c2.companion.model.C2SkillItem
 import com.c2.companion.model.C2TaskRecord
 import com.c2.companion.model.RiskLevel
-import com.c2.companion.notifications.C2NotificationListenerService
-import com.c2.companion.overlay.C2OverlayService
-import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tasks.C2BackgroundWorker
 import com.c2.companion.tasks.C2TaskStore
 import com.c2.companion.ui.theme.C2Colors
-import kotlinx.coroutines.launch
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun C2SettingsDialog(
-    store: C2EncryptedStore,
-    llmClient: LlmClient,
-    onDismiss: () -> Unit,
-    onSaved: () -> Unit,
-    onRequestMicAndNotif: () -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
-    var primaryKey by remember { mutableStateOf(store.getPrimaryApiKey()) }
-    var backupKey by remember { mutableStateOf(store.getBackupApiKey()) }
-    var activeSlot by remember { mutableStateOf(store.getActiveKeySlot()) }
-    var showPrimary by remember { mutableStateOf(false) }
-    var showBackup by remember { mutableStateOf(false) }
-
-    var chatModel by remember { mutableStateOf(store.getModel()) }
-    var fallbackModel by remember { mutableStateOf(store.getFallbackModel()) }
-    var liveModel by remember { mutableStateOf(store.getLiveModel()) }
-    var liveVoice by remember { mutableStateOf(store.getLiveVoice()) }
-    var ttsSpeed by remember { mutableFloatStateOf(store.getTtsSpeed()) }
-    var language by remember { mutableStateOf(store.getPreferredLanguage()) }
-    var soundEffects by remember { mutableStateOf(store.getSoundEffectsEnabled()) }
-    var userTitle by remember { mutableStateOf(store.getUserTitle()) }
-    var avatarVideo by remember { mutableStateOf(store.getAvatarVideoEnabled()) }
-    var touchBounds by remember { mutableStateOf(store.getTouchBoundariesEnabled()) }
-    var restrictedCsv by remember { mutableStateOf(store.getRestrictedUserPackages().joinToString(", ")) }
-    var mcpEnabled by remember { mutableStateOf(store.getMcpEnabled()) }
-    var mcpHighRisk by remember { mutableStateOf(store.getAllowHeadlessHighRiskMcp()) }
-    var perfMode by remember { mutableStateOf(store.getPerfMode()) }
-    var overlayEnabled by remember { mutableStateOf(store.getOverlayEnabled()) }
-    val perfSnapshot = remember(perfMode) { DevicePerformanceProfile.detect(context, perfMode) }
-
-    var verifyStatus by remember { mutableStateOf<String?>(null) }
-    var verifying by remember { mutableStateOf(false) }
-
-    val a11yReady = C2AccessibilityService.instance != null
-    val notifReady = C2NotificationListenerService.isPermissionGranted(context)
-    val batteryIgnored = remember {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = C2Colors.GlassSurface,
-        title = {
-            Column {
-                Text("C2 Settings", color = C2Colors.TextPrimary, fontWeight = FontWeight.Bold)
-                Text(
-                    text = if (store.isHardwareEncrypted) "Encrypted Vault (AES-256-GCM)" else (store.storageWarning ?: "Private Vault"),
-                    color = if (store.isHardwareEncrypted) C2Colors.StatusSuccess else C2Colors.StatusWarning,
-                    fontSize = 11.sp,
-                )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("Companion Identity", color = C2Colors.AccentViolet, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                OutlinedTextField(
-                    value = userTitle,
-                    onValueChange = { userTitle = it },
-                    label = { Text("How C2 addresses you") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                HorizontalDivider(color = C2Colors.GlassBorder)
-                Text("Gemini API Keys (Primary & Backup)", color = C2Colors.AccentViolet, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = activeSlot == "primary",
-                        onClick = { activeSlot = "primary" },
-                        label = { Text("Active: Primary") },
-                    )
-                    FilterChip(
-                        selected = activeSlot == "backup",
-                        onClick = { activeSlot = "backup" },
-                        label = { Text("Active: Backup") },
-                    )
-                }
-
-                OutlinedTextField(
-                    value = primaryKey,
-                    onValueChange = { primaryKey = it },
-                    label = { Text("Primary Gemini API Key") },
-                    singleLine = true,
-                    visualTransformation = if (showPrimary) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showPrimary = !showPrimary }) {
-                            Icon(if (showPrimary) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Toggle visibility")
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                OutlinedTextField(
-                    value = backupKey,
-                    onValueChange = { backupKey = it },
-                    label = { Text("Backup Gemini API Key (Auto-rotates on 429)") },
-                    singleLine = true,
-                    visualTransformation = if (showBackup) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showBackup = !showBackup }) {
-                            Icon(if (showBackup) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Toggle visibility")
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = !verifying,
-                        onClick = {
-                            val keyToVerify = if (activeSlot == "backup" && backupKey.isNotBlank()) backupKey else primaryKey.ifBlank { backupKey }
-                            verifying = true
-                            verifyStatus = "Verifying with Google AI..."
-                            scope.launch {
-                                val res = llmClient.verifyApiKey(keyToVerify, chatModel)
-                                verifying = false
-                                verifyStatus = res.fold(
-                                    onSuccess = { "✓ $it" },
-                                    onFailure = { "✗ ${it.message}" },
-                                )
-                            }
-                        },
-                    ) { Text(if (verifying) "Testing..." else "Verify Key") }
-
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
-                            }
-                        },
-                    ) { Text("Get Free Key ↗") }
-                }
-
-                verifyStatus?.let { msg ->
-                    Text(
-                        text = msg,
-                        color = if (msg.startsWith("✓")) C2Colors.StatusSuccess else C2Colors.StatusWarning,
-                        fontSize = 12.sp,
-                    )
-                }
-
-                HorizontalDivider(color = C2Colors.GlassBorder)
-                Text("Models & Voice Studio", color = C2Colors.AccentViolet, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                OutlinedTextField(
-                    value = chatModel,
-                    onValueChange = { chatModel = it },
-                    label = { Text("Primary Chat Model") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = fallbackModel,
-                    onValueChange = { fallbackModel = it },
-                    label = { Text("Fallback Model") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = liveModel,
-                    onValueChange = { liveModel = it },
-                    label = { Text("Gemini Live Model") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Text("Language", color = C2Colors.TextMuted, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("hinglish" to "Hinglish", "hi" to "Hindi", "en" to "English").forEach { (id, label) ->
-                        FilterChip(
-                            selected = language == id,
-                            onClick = { language = id },
-                            label = { Text(label) },
-                        )
-                    }
-                }
-
-                Text("Gemini Voice ($liveVoice)", color = C2Colors.TextMuted, fontSize = 12.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    C2Defaults.GEMINI_VOICES.take(12).forEach { (voiceId, tone) ->
-                        FilterChip(
-                            selected = liveVoice == voiceId,
-                            onClick = { liveVoice = voiceId },
-                            label = { Text("$voiceId · $tone", fontSize = 11.sp) },
-                        )
-                    }
-                }
-
-                Text("Speech Speed: ${"%.2f".format(ttsSpeed)}x", color = C2Colors.TextMuted, fontSize = 12.sp)
-                Slider(
-                    value = ttsSpeed,
-                    onValueChange = { ttsSpeed = it },
-                    valueRange = 0.75f..1.50f,
-                    steps = 5,
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("Mic Earcon Sound Effects", color = C2Colors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                    Switch(checked = soundEffects, onCheckedChange = { soundEffects = it })
-                }
-
-                HorizontalDivider(color = C2Colors.GlassBorder)
-                Text("Adaptive Performance & Avatar", color = C2Colors.AccentViolet, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text(
-                    text = "Device RAM: ${perfSnapshot.availRamMb}MB free / ${perfSnapshot.totalRamMb}MB total · Active Tier: ${perfSnapshot.effectiveTier.name}",
-                    color = C2Colors.TextMuted,
-                    fontSize = 11.sp,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("AUTO", "LOW", "BALANCED", "HIGH").forEach { mode ->
-                        FilterChip(
-                            selected = perfMode == mode,
-                            onClick = { perfMode = mode },
-                            label = { Text(mode, fontSize = 11.sp) },
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Video Motion Avatar", color = C2Colors.TextPrimary, fontSize = 13.sp)
-                        Text("Off = ultra-low RAM pose mode; On = animated loop (disabled in LOW tier)", color = C2Colors.TextMuted, fontSize = 11.sp)
-                    }
-                    Switch(checked = avatarVideo, onCheckedChange = { avatarVideo = it })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("Personal Boundary Touch Zones", color = C2Colors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                    Switch(checked = touchBounds, onCheckedChange = { touchBounds = it })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Lightweight Floating Pill Overlay", color = C2Colors.TextPrimary, fontSize = 13.sp)
-                        Text("Uses tiny native WindowManager pill (<1 MB RAM)", color = C2Colors.TextMuted, fontSize = 11.sp)
-                    }
-                    Switch(
-                        checked = overlayEnabled,
-                        onCheckedChange = { enabled ->
-                            overlayEnabled = enabled
-                            if (enabled && !Settings.canDrawOverlays(context)) {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
-                                )
-                            } else if (enabled) {
-                                C2OverlayService.show(context)
-                            } else {
-                                C2OverlayService.hide(context)
-                            }
-                        },
-                    )
-                }
-
-                HorizontalDivider(color = C2Colors.GlassBorder)
-                Text("Privacy Gate & Local MCP Server", color = C2Colors.AccentViolet, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                OutlinedTextField(
-                    value = restrictedCsv,
-                    onValueChange = { restrictedCsv = it },
-                    label = { Text("Extra blocked package substrings (CSV)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("Enable Local MCP (127.0.0.1:8765)", color = C2Colors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                    Switch(checked = mcpEnabled, onCheckedChange = { mcpEnabled = it })
-                }
-                if (mcpEnabled) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("Allow HIGH-risk headless MCP calls", color = C2Colors.StatusWarning, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        Switch(checked = mcpHighRisk, onCheckedChange = { mcpHighRisk = it })
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("C2 MCP Token", store.getMcpToken()))
-                            verifyStatus = "✓ Local MCP bearer token copied to clipboard."
-                        },
-                    ) { Text("Copy MCP Bearer Token") }
-                }
-
-                HorizontalDivider(color = C2Colors.GlassBorder)
-                Text("Permission Health Checklist", color = C2Colors.AccentViolet, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text(
-                    text = "Accessibility: ${if (a11yReady) "CONNECTED" else "Off"} · Notifications: ${if (notifReady) "GRANTED" else "Off"} · Battery Exempt: ${if (batteryIgnored) "Yes" else "Standard"}",
-                    color = C2Colors.TextMuted,
-                    fontSize = 11.sp,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onRequestMicAndNotif) { Text("Grant Mic/Notifs") }
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }) { Text("Accessibility") }
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    }) { Text("Notif Access") }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !batteryIgnored) {
-                        OutlinedButton(onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(
-                                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                        Uri.parse("package:${context.packageName}"),
-                                    ),
-                                )
-                            }
-                        }) { Text("Unrestricted Battery") }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                colors = ButtonDefaults.buttonColors(containerColor = C2Colors.PrimaryPurple),
-                onClick = {
-                    store.setPrimaryApiKey(primaryKey)
-                    store.setBackupApiKey(backupKey)
-                    store.setActiveKeySlot(activeSlot)
-                    store.setModel(chatModel)
-                    store.setFallbackModel(fallbackModel)
-                    store.setLiveModel(liveModel)
-                    store.setLiveVoice(liveVoice)
-                    store.setTtsSpeed(ttsSpeed)
-                    store.setPreferredLanguage(language)
-                    store.setSoundEffectsEnabled(soundEffects)
-                    store.setUserTitle(userTitle)
-                    store.setAvatarVideoEnabled(avatarVideo)
-                    store.setTouchBoundariesEnabled(touchBounds)
-                    store.setRestrictedUserPackages(restrictedCsv)
-                    store.setMcpEnabled(mcpEnabled)
-                    store.setAllowHeadlessHighRiskMcp(mcpHighRisk)
-                    store.setPerfMode(perfMode)
-                    store.setOverlayEnabled(overlayEnabled)
-                    onSaved()
-                    onDismiss()
-                },
-            ) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        },
-    )
-}
 
 @Composable
 fun C2MemorySkillsDialog(
@@ -461,7 +85,7 @@ fun C2MemorySkillsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = C2Colors.GlassSurface,
-        title = { Text("Memories, Skills & Backup", color = C2Colors.TextPrimary, fontWeight = FontWeight.Bold) },
+        title = { Text("Memories, Skills & Data", color = C2Colors.TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column(modifier = Modifier.heightIn(max = 460.dp)) {
                 TabRow(
@@ -471,7 +95,7 @@ fun C2MemorySkillsDialog(
                 ) {
                     Tab(selected = tabIdx == 0, onClick = { tabIdx = 0 }, text = { Text("Memories (${memList.size})", fontSize = 11.sp) })
                     Tab(selected = tabIdx == 1, onClick = { tabIdx = 1 }, text = { Text("Skills (${skillList.size})", fontSize = 11.sp) })
-                    Tab(selected = tabIdx == 2, onClick = { tabIdx = 2 }, text = { Text("Backup", fontSize = 11.sp) })
+                    Tab(selected = tabIdx == 2, onClick = { tabIdx = 2 }, text = { Text("Export/Import", fontSize = 11.sp) })
                 }
 
                 Spacer(Modifier.height(10.dp))

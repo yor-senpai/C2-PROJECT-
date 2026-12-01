@@ -21,12 +21,20 @@ import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tools.C2ToolRegistry
+import com.c2.companion.voice.C2WakeWordEngine
+import java.util.concurrent.atomic.AtomicBoolean
 
 class C2ForegroundService : Service() {
 
     private var mcpServer: C2McpServer? = null
+    private var wakeWordEngine: C2WakeWordEngine? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        isRunning.set(true)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -34,19 +42,32 @@ class C2ForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        val statusText = intent?.getStringExtra(EXTRA_STATUS)
-            ?: "C2 ready · tap to open or Stop"
-        val wantMic = intent?.getBooleanExtra(EXTRA_WITH_MIC, false) == true
-        val startMcp = intent?.getBooleanExtra(EXTRA_START_MCP, false) == true
+        val store = C2EncryptedStore(applicationContext)
+        val wakeEnabled = if (intent?.hasExtra(EXTRA_WAKE_WORD) == true) {
+            intent.getBooleanExtra(EXTRA_WAKE_WORD, false)
+        } else {
+            store.getWakeWordEnabled()
+        }
+        val startMcp = if (intent?.hasExtra(EXTRA_START_MCP) == true) {
+            intent.getBooleanExtra(EXTRA_START_MCP, false)
+        } else {
+            store.getMcpEnabled()
+        }
+        val wantMic = (intent?.getBooleanExtra(EXTRA_WITH_MIC, false) == true) || wakeEnabled
+
+        val statusText = intent?.getStringExtra(EXTRA_STATUS) ?: buildString {
+            append("C2 Companion")
+            if (wakeEnabled) append(" · Mic Listening ('Hey C2')")
+            if (startMcp) append(" · MCP")
+        }
 
         ensureChannels(this)
-        val notification = buildOngoingNotification(statusText)
+        val notification = buildOngoingNotification(statusText, wakeEnabled)
 
         val fgsType = resolveFgsType(wantMic)
         runCatching {
             ServiceCompat.startForeground(this, NOTIF_ID, notification, fgsType)
         }.onFailure {
-            // Defensive fallback if OEM restricts microphone FGS in background launch
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 ServiceCompat.startForeground(this, NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
@@ -54,29 +75,53 @@ class C2ForegroundService : Service() {
             }
         }
 
-        if (startMcp && mcpServer == null) {
-            val store = C2EncryptedStore(applicationContext)
-            if (store.getMcpEnabled()) {
-                val mem = C2MemoryRepository(store)
-                val skills = C2SkillRepository(store)
-                val tools = C2ToolRegistry(applicationContext, store, mem)
-                mcpServer = C2McpServer(store, tools, skills).also { it.start() }
-            }
-        } else if (!startMcp && intent?.hasExtra(EXTRA_START_MCP) == true) {
+        if (startMcp && mcpServer == null && store.getMcpEnabled()) {
+            val mem = C2MemoryRepository(store)
+            val skills = C2SkillRepository(store)
+            val tools = C2ToolRegistry(applicationContext, store, mem)
+            mcpServer = C2McpServer(store, tools, skills).also { it.start() }
+        } else if (!startMcp) {
             mcpServer?.stop()
             mcpServer = null
+        }
+
+        if (wakeEnabled) {
+            if (wakeWordEngine == null) {
+                wakeWordEngine = C2WakeWordEngine(
+                    context = applicationContext,
+                    onWakeDetected = { trailing ->
+                        onWakePhraseTriggered?.invoke(trailing) ?: run {
+                            val launch = Intent(this, MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                .putExtra(EXTRA_WAKE_COMMAND, trailing)
+                                .putExtra(EXTRA_WAKE_TRIGGERED, true)
+                            runCatching { startActivity(launch) }
+                        }
+                    },
+                )
+            }
+            wakeWordEngine?.start()
+        } else {
+            wakeWordEngine?.stop()
+            wakeWordEngine = null
         }
 
         return START_STICKY
     }
 
     override fun onDestroy() {
+        isRunning.set(false)
+        wakeWordEngine?.stop()
+        wakeWordEngine = null
         mcpServer?.stop()
         mcpServer = null
         super.onDestroy()
     }
 
     private fun stopSelfCleanly() {
+        isRunning.set(false)
+        wakeWordEngine?.stop()
+        wakeWordEngine = null
         mcpServer?.stop()
         mcpServer = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -94,7 +139,7 @@ class C2ForegroundService : Service() {
         }
     }
 
-    private fun buildOngoingNotification(statusText: String): Notification {
+    private fun buildOngoingNotification(statusText: String, wakeActive: Boolean): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
             0,
@@ -109,7 +154,7 @@ class C2ForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ONGOING_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("C2 Companion")
+            .setContentTitle(if (wakeActive) "C2 · Mic Active ('Hey C2')" else "C2 Companion")
             .setContentText(statusText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -127,6 +172,14 @@ class C2ForegroundService : Service() {
         const val EXTRA_STATUS = "extra_status"
         const val EXTRA_WITH_MIC = "extra_with_mic"
         const val EXTRA_START_MCP = "extra_start_mcp"
+        const val EXTRA_WAKE_WORD = "extra_wake_word"
+        const val EXTRA_WAKE_TRIGGERED = "extra_wake_triggered"
+        const val EXTRA_WAKE_COMMAND = "extra_wake_command"
+
+        val isRunning = AtomicBoolean(false)
+
+        @Volatile
+        var onWakePhraseTriggered: ((trailingCommand: String?) -> Unit)? = null
 
         fun ensureChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -166,29 +219,36 @@ class C2ForegroundService : Service() {
                 Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            val nm = context.getSystemService(NotificationManager::class.java) ?: return
             val notif = NotificationCompat.Builder(context, CHANNEL_ALERT_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title)
-                .setContentText(message.take(180))
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message.take(500)))
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setAutoCancel(true)
                 .setContentIntent(openIntent)
                 .build()
-            nm.notify(TASK_NOTIF_BASE_ID + (taskId.hashCode() and 0x3FF), notif)
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            nm.notify(TASK_NOTIF_BASE_ID + (taskId.hashCode() and 0x0FFF), notif)
         }
 
-        fun start(context: Context, status: String, withMic: Boolean = false, startMcp: Boolean = false) {
-            val intent = Intent(context, C2ForegroundService::class.java).apply {
-                putExtra(EXTRA_STATUS, status)
-                putExtra(EXTRA_WITH_MIC, withMic)
-                putExtra(EXTRA_START_MCP, startMcp)
-            }
+        fun start(
+            context: Context,
+            status: String = "C2 active",
+            withMic: Boolean = false,
+            startMcp: Boolean = false,
+            wakeWord: Boolean = false,
+        ) {
+            val intent = Intent(context, C2ForegroundService::class.java)
+                .putExtra(EXTRA_STATUS, status)
+                .putExtra(EXTRA_WITH_MIC, withMic)
+                .putExtra(EXTRA_START_MCP, startMcp)
+                .putExtra(EXTRA_WAKE_WORD, wakeWord)
             ContextCompat.startForegroundService(context, intent)
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, C2ForegroundService::class.java))
+            val intent = Intent(context, C2ForegroundService::class.java).setAction(ACTION_STOP)
+            context.startService(intent)
         }
     }
 }

@@ -80,20 +80,16 @@ if (!fs.existsSync(DATA_DIR)) {
 
 // ----------------------------------------------------
 // PERSISTENT GEMINI API KEY MANAGEMENT
-// Stores Primary and Secondary/Backup Keys for Quota Auto-Rotation
+// Stores Single Primary Gemini API Key
 // ----------------------------------------------------
 interface ApiKeyConfig {
   primaryKey: string | null;
-  backupKey: string | null;
-  activeKeyType: 'primary' | 'backup';
   quotaExhausted: boolean;
   lastValidated: string | null;
 }
 
 let keyConfig: ApiKeyConfig = {
   primaryKey: null,
-  backupKey: null,
-  activeKeyType: 'primary',
   quotaExhausted: false,
   lastValidated: null,
 };
@@ -104,11 +100,13 @@ function loadKeyConfig() {
       const data = JSON.parse(fs.readFileSync(KEYS_FILE, 'utf-8'));
       keyConfig = {
         primaryKey: data.primaryKey || null,
-        backupKey: data.backupKey || null,
-        activeKeyType: data.activeKeyType === 'backup' ? 'backup' : 'primary',
         quotaExhausted: !!data.quotaExhausted,
         lastValidated: data.lastValidated || null,
       };
+      // Safe cleanup of legacy dual-key entries
+      if (data.backupKey !== undefined || data.activeKeyType !== undefined) {
+        persistKeyConfig();
+      }
     }
   } catch (err) {
     console.error('Failed to load saved key config:', err);
@@ -133,19 +131,8 @@ function maskApiKey(key: string | null): string | null {
 }
 
 function getActiveApiKey(): string | null {
-  // If backup key is active and not invalid
-  if (keyConfig.activeKeyType === 'backup' && keyConfig.backupKey) {
-    if (keyConfig.backupKey !== invalidApiKey) {
-      return keyConfig.backupKey;
-    }
-  }
-  // If primary key exists and not invalid
   if (keyConfig.primaryKey && keyConfig.primaryKey !== invalidApiKey) {
     return keyConfig.primaryKey;
-  }
-  // Otherwise check if backupKey is usable
-  if (keyConfig.backupKey && keyConfig.backupKey !== invalidApiKey) {
-    return keyConfig.backupKey;
   }
   // Fall back to environment variable if configured
   const envKey = process.env.GEMINI_API_KEY;
@@ -154,20 +141,6 @@ function getActiveApiKey(): string | null {
   }
   return null;
 }
-
-function rotateKeyOnQuotaExhaustion(): { rotated: boolean; activeKeyType: 'primary' | 'backup'; message: string } {
-  if (keyConfig.activeKeyType === 'primary' && keyConfig.backupKey && keyConfig.backupKey !== invalidApiKey) {
-    keyConfig.activeKeyType = 'backup';
-    keyConfig.quotaExhausted = false;
-    persistKeyConfig();
-    console.log('[C2] Quota reached on Primary Gemini Key. Automatically switched to Backup Key.');
-    return {
-      rotated: true,
-      activeKeyType: 'backup',
-      message: 'Primary Gemini key quota reached. Automatically switched to backup key.',
-    };
-  } else {
-    keyConfig.quotaExhausted = true;
     persistKeyConfig();
     console.log('[C2] Gemini API quota exhausted across active keys.');
     return {
@@ -761,11 +734,8 @@ app.get('/api/c2/gemini/status', (req, res) => {
     status: 'ok',
     configured,
     hasKey: configured,
-    activeKeyType: keyConfig.activeKeyType,
-    hasBackupKey: !!keyConfig.backupKey,
     quotaExhausted: keyConfig.quotaExhausted,
     primaryKeyMasked: maskApiKey(keyConfig.primaryKey || process.env.GEMINI_API_KEY || null),
-    backupKeyMasked: maskApiKey(keyConfig.backupKey),
     tier: 'Free Tier (Zero Billing)',
     primaryModel: FREE_TIER_MODELS.PRIMARY_CHAT,
     fallbackModel: FREE_TIER_MODELS.FAST_FALLBACK,
@@ -781,20 +751,17 @@ app.get('/api/c2/keys/status', (req, res) => {
   const activeKey = getActiveApiKey();
   res.json({
     hasKey: !!activeKey,
-    activeKeyType: keyConfig.activeKeyType,
-    hasBackupKey: !!keyConfig.backupKey,
     quotaExhausted: keyConfig.quotaExhausted,
     primaryKeyMasked: maskApiKey(keyConfig.primaryKey || process.env.GEMINI_API_KEY || null),
-    backupKeyMasked: maskApiKey(keyConfig.backupKey),
     tier: 'Free Tier (Zero Billing)',
     liveVoiceReady: !!activeKey && !keyConfig.quotaExhausted,
   });
 });
 
-// Save / Update User-Provided Gemini Keys
+// Save / Update User-Provided Primary Gemini Key
 app.post('/api/c2/keys/save', async (req, res) => {
   try {
-    const { primaryKey, backupKey } = req.body;
+    const { primaryKey } = req.body;
     if (!primaryKey || typeof primaryKey !== 'string') {
       return res.status(400).json({
         success: false,
@@ -813,33 +780,18 @@ app.post('/api/c2/keys/save', async (req, res) => {
       });
     }
 
-    // If backupKey is provided, optionally validate it
-    let backupTested = false;
-    if (backupKey && typeof backupKey === 'string' && backupKey.trim()) {
-      const backupTest = await testApiKeyDirectly(backupKey);
-      if (backupTest.valid) {
-        keyConfig.backupKey = backupKey.trim();
-        backupTested = true;
-      }
-    }
-
     keyConfig.primaryKey = primaryKey.trim();
-    keyConfig.activeKeyType = 'primary';
     keyConfig.quotaExhausted = false;
     keyConfig.lastValidated = new Date().toISOString();
     invalidApiKey = null;
     persistKeyConfig();
 
-    console.log('[C2] User Gemini API key validated and saved successfully.');
+    console.log('[C2] User Primary Gemini API key validated and saved successfully.');
 
     return res.json({
       success: true,
-      message: backupTested
-        ? 'Primary & Backup Gemini API keys verified and activated!'
-        : 'Gemini API key verified and activated! Gemini Voice is ready.',
-      activeKeyType: 'primary',
+      message: 'Gemini API key verified and activated! Gemini Voice is ready.',
       primaryKeyMasked: maskApiKey(keyConfig.primaryKey),
-      backupKeyMasked: maskApiKey(keyConfig.backupKey),
       liveVoiceReady: true,
     });
   } catch (err: any) {
@@ -849,36 +801,6 @@ app.post('/api/c2/keys/save', async (req, res) => {
       error: 'SERVER_ERROR',
       message: err?.message || 'Failed to save and verify API key.',
     });
-  }
-});
-
-// Add or Update Backup Key (Auto-rotates when primary hits free-tier quota)
-app.post('/api/c2/keys/add-backup', async (req, res) => {
-  try {
-    const { backupKey } = req.body;
-    if (!backupKey || typeof backupKey !== 'string') {
-      return res.status(400).json({ success: false, error: 'EMPTY_KEY', message: 'Backup key cannot be empty.' });
-    }
-
-    const testRes = await testApiKeyDirectly(backupKey);
-    if (!testRes.valid) {
-      return res.status(400).json({
-        success: false,
-        error: testRes.error,
-        message: testRes.message || 'Backup key could not be verified.',
-      });
-    }
-
-    keyConfig.backupKey = backupKey.trim();
-    persistKeyConfig();
-
-    return res.json({
-      success: true,
-      message: 'Backup Gemini key saved. C2 will automatically switch to this key if primary quota is exhausted.',
-      backupKeyMasked: maskApiKey(keyConfig.backupKey),
-    });
-  } catch (err: any) {
-    return res.status(500).json({ success: false, error: err?.message });
   }
 });
 
@@ -899,9 +821,7 @@ app.post('/api/c2/keys/replace-active', async (req, res) => {
       });
     }
 
-    // Set as primary or replace whatever was exhausted
     keyConfig.primaryKey = newKey.trim();
-    keyConfig.activeKeyType = 'primary';
     keyConfig.quotaExhausted = false;
     keyConfig.lastValidated = new Date().toISOString();
     invalidApiKey = null;
@@ -909,7 +829,7 @@ app.post('/api/c2/keys/replace-active', async (req, res) => {
 
     return res.json({
       success: true,
-      message: 'New Gemini key verified! Quota reset and Gemini Voice resumed.',
+      message: 'New Primary Gemini key verified! Quota reset and Gemini Voice resumed.',
       primaryKeyMasked: maskApiKey(keyConfig.primaryKey),
     });
   } catch (err: any) {
@@ -1035,7 +955,8 @@ app.post('/api/c2/gemini/test', async (req, res) => {
     if (isKeyInvalid) {
       invalidApiKey = activeKey;
     } else if (isQuota) {
-      rotateKeyOnQuotaExhaustion();
+      keyConfig.quotaExhausted = true;
+      persistKeyConfig();
     }
 
     return res.json({
@@ -1896,11 +1817,12 @@ async function startServer() {
                     const isKeyInvalid = code === 1007 || reason.includes('API key') || reason.includes('API_KEY_INVALID');
 
                     if (isQuota) {
-                      const rot = rotateKeyOnQuotaExhaustion();
+                      keyConfig.quotaExhausted = true;
+                      persistKeyConfig();
                       clientWs.send(
                         JSON.stringify({
-                          type: rot.rotated ? 'key_rotated' : 'quota_exhausted',
-                          message: rot.message,
+                          type: 'quota_exhausted',
+                          message: 'Gemini rate limit or quota exceeded. Please wait or check your quota in Google AI Studio.',
                         })
                       );
                     }
@@ -1995,12 +1917,13 @@ async function startServer() {
             if (isKeyInvalid) {
               invalidApiKey = getActiveApiKey();
             } else if (isQuota) {
-              const rot = rotateKeyOnQuotaExhaustion();
+              keyConfig.quotaExhausted = true;
+              persistKeyConfig();
               if (clientWs.readyState === WebSocket.OPEN) {
                 clientWs.send(
                   JSON.stringify({
-                    type: rot.rotated ? 'key_rotated' : 'quota_exhausted',
-                    message: rot.message,
+                    type: 'quota_exhausted',
+                    message: 'Gemini rate limit or quota exceeded. Please wait or check your quota in Google AI Studio.',
                   })
                 );
               }

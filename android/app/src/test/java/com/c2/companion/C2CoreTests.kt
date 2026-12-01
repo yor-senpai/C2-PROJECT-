@@ -4,14 +4,17 @@ import android.speech.SpeechRecognizer
 import com.c2.companion.accessibility.RestrictedAppGate
 import com.c2.companion.accessibility.SecretPatterns
 import com.c2.companion.agent.ActionGuard
+import com.c2.companion.agent.C2AgentEventBus
 import com.c2.companion.agent.GeminiErrorKind
 import com.c2.companion.agent.LlmClient
 import com.c2.companion.agent.ReplySanitizer
 import com.c2.companion.agent.TurnTaint
 import com.c2.companion.avatar.C2AvatarInteraction
 import com.c2.companion.mcp.C2McpServer
+import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
 import com.c2.companion.memory.InMemoryKeyValueStore
+import com.c2.companion.model.C2AssistantStatus
 import com.c2.companion.model.C2AvatarState
 import com.c2.companion.model.C2Defaults
 import com.c2.companion.perf.C2EffectiveTier
@@ -20,13 +23,17 @@ import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tasks.C2TaskStore
 import com.c2.companion.voice.C2VoiceCommandEngine
+import com.c2.companion.voice.C2WakeWordEngine
+import com.c2.companion.voice.GeminiTtsEngine
 import com.c2.companion.voice.LiveWireCodec
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Base64
 
 class C2CoreTests {
 
@@ -168,30 +175,103 @@ class C2CoreTests {
     }
 
     @Test
-    fun llmClient_classifiesHttpErrorsAndRotatesKeys() {
-        val c401 = LlmClient.classifyHttpError(401, """{"error":{"message":"API_KEY_INVALID"}}""")
-        assertEquals(GeminiErrorKind.AUTH_INVALID, c401.kind)
-        assertTrue(c401.shouldTryBackupKey)
-        assertFalse(c401.retryableSameKey)
+    fun llmClient_classifiesHttpErrorsWithoutBillingMisclassificationAndPurgesBackupKeys() {
+        // Legacy backup keys are purged safely while keeping primary key and memories intact
+        val legacyStore = InMemoryKeyValueStore()
+        legacyStore.putString(C2EncryptedStore.KEY_API_KEY, "AIzaPrimary1234567890")
+        legacyStore.putString("gemini_backup_api_key", "AIzaLegacyBackup999")
+        legacyStore.putString("gemini_active_slot", "backup")
+        val memRepo = C2MemoryRepository(legacyStore)
+        memRepo.upsertMemory("user", "name", "Vivek")
 
-        val c404 = LlmClient.classifyHttpError(404, """{"error":{"message":"models/foo is not found"}}""")
+        C2EncryptedStore.purgeObsoleteKeyEntries(legacyStore)
+        assertEquals("AIzaPrimary1234567890", legacyStore.getString(C2EncryptedStore.KEY_API_KEY))
+        assertFalse(legacyStore.contains("gemini_backup_api_key"))
+        assertFalse(legacyStore.contains("gemini_active_slot"))
+        assertEquals(1, memRepo.getMemories().size)
+
+        // 400 / 401 / 403 / 404 accurate discrimination
+        val c400 = LlmClient.classifyHttpError(400, """{"error":{"status":"INVALID_ARGUMENT","message":"Bad payload"}}""")
+        assertEquals(GeminiErrorKind.BAD_REQUEST, c400.kind)
+        assertFalse(c400.retryableSameKey)
+
+        val c401 = LlmClient.classifyHttpError(401, """{"error":{"status":"UNAUTHENTICATED","message":"API_KEY_INVALID"}}""")
+        assertEquals(GeminiErrorKind.AUTH_INVALID, c401.kind)
+        assertFalse(c401.shouldTryFallbackModel)
+
+        val c403 = LlmClient.classifyHttpError(403, """{"error":{"status":"PERMISSION_DENIED","message":"Project not permitted"}}""")
+        assertEquals(GeminiErrorKind.PERMISSION_DENIED, c403.kind)
+
+        val c404 = LlmClient.classifyHttpError(404, """{"error":{"status":"NOT_FOUND","message":"models/foo is not found"}}""")
         assertEquals(GeminiErrorKind.MODEL_NOT_FOUND, c404.kind)
         assertTrue(c404.shouldTryFallbackModel)
 
-        val c429Min = LlmClient.classifyHttpError(429, """{"error":{"message":"Rate limit hit. Retry in 1.5s"}}""")
-        assertEquals(GeminiErrorKind.RATE_LIMIT_MINUTE, c429Min.kind)
-        assertEquals(1500L, c429Min.retryAfterMs)
-        assertTrue(c429Min.retryableSameKey)
-        assertTrue(c429Min.shouldTryBackupKey)
+        // CRITICAL REGRESSION TEST: Google 429 body mentioning "plan and billing details" MUST NOT become OUT_OF_CREDIT!
+        val c429WithBillingProse = LlmClient.classifyHttpError(
+            statusCode = 429,
+            rawBody = """{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"You exceeded your current quota, please check your plan and billing details. Please retry in 2.5s."}}""",
+            retryAfterHeader = "4",
+            requestedModel = "gemini-3.8-flash",
+        )
+        assertEquals(GeminiErrorKind.RATE_LIMIT_MINUTE, c429WithBillingProse.kind)
+        assertEquals(4000L, c429WithBillingProse.retryAfterMs)
+        assertTrue(c429WithBillingProse.retryableSameKey)
+        assertFalse(c429WithBillingProse.userMessage.startsWith("Billing / credit limit reached"))
 
-        val c429Day = LlmClient.classifyHttpError(429, """{"error":{"message":"RequestsPerDay quota exceeded"}}""")
+        // Quota limit=0 structured QuotaFailure
+        val c429Zero = LlmClient.classifyHttpError(
+            statusCode = 429,
+            rawBody = """{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded: limit: 0","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateContentFreeTier","quotaValue":"0"}]}]}}""",
+            requestedModel = "gemini-3.8-flash",
+        )
+        assertEquals(GeminiErrorKind.QUOTA_LIMIT_ZERO, c429Zero.kind)
+        assertTrue(c429Zero.shouldTryFallbackModel)
+
+        // Daily RPD exhaustion
+        val c429Day = LlmClient.classifyHttpError(429, """{"error":{"status":"RESOURCE_EXHAUSTED","message":"RequestsPerDay quota exceeded"}}""")
         assertEquals(GeminiErrorKind.QUOTA_EXHAUSTED_DAY, c429Day.kind)
         assertFalse(c429Day.retryableSameKey)
-        assertTrue(c429Day.shouldTryBackupKey)
+        assertTrue(c429Day.shouldTryFallbackModel)
+    }
 
-        val slots = LlmClient.orderedKeySlots("keyP", "keyB", "backup")
-        assertEquals("backup", slots[0].slot)
-        assertEquals("primary", slots[1].slot)
+    @Test
+    fun geminiTts_wakeWord_andEventBus_workAccurately() {
+        val cleaned = GeminiTtsEngine.normalizeSpeechText("Hello **Master**! Check [link](https://example.com) नमस्ते `code`")
+        assertTrue(cleaned.contains("Hello Master! Check link नमस्ते code"))
+
+        val ttsReq = GeminiTtsEngine.buildTtsRequestJson("Namaste!", "Veda")
+        assertTrue(ttsReq.contains("AUDIO"))
+        assertTrue(ttsReq.contains("\"voiceName\":\"Veda\""))
+
+        // Build synthetic 44-byte RIFF/WAV header + 4 PCM bytes (24 kHz)
+        val wav = ByteArray(48)
+        wav[0] = 'R'.code.toByte(); wav[1] = 'I'.code.toByte(); wav[2] = 'F'.code.toByte(); wav[3] = 'F'.code.toByte()
+        wav[24] = (24000 and 0xFF).toByte()
+        wav[25] = ((24000 ushr 8) and 0xFF).toByte()
+        wav[44] = 0x01; wav[45] = 0x02; wav[46] = 0x03; wav[47] = 0x04
+        val wavB64 = Base64.getEncoder().encodeToString(wav)
+        val ttsResp = """{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/wav","data":"$wavB64"}}]}}]}"""
+        val decoded = GeminiTtsEngine.parseTtsResponseAudio(ttsResp)
+        assertNotNull(decoded)
+        assertEquals(24000, decoded!!.sampleRateHz)
+        assertArrayEquals(byteArrayOf(0x01, 0x02, 0x03, 0x04), decoded.pcm16Mono)
+
+        // Wake word parser
+        val w1 = C2WakeWordEngine.extractWakeCommand("Hey C2 open YouTube")
+        assertTrue(w1.matched)
+        assertEquals("open YouTube", w1.trailingCommand)
+
+        val w2 = C2WakeWordEngine.extractWakeCommand("wake up see to")
+        assertTrue(w2.matched)
+        assertNull(w2.trailingCommand)
+
+        assertFalse(C2WakeWordEngine.matchesWakePhrase("Hello assistant what time is it"))
+
+        // Real event bus tool status mapping
+        val (stLook, _) = C2AgentEventBus.statusForToolCall("read_screen")
+        assertEquals(C2AssistantStatus.LOOKING_SCREEN, stLook)
+        val (stOpen, _) = C2AgentEventBus.statusForToolCall("launch_app")
+        assertEquals(C2AssistantStatus.OPENING_APP, stOpen)
     }
 
     @Test

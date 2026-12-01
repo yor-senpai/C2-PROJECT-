@@ -12,9 +12,6 @@ import {
   Eye,
   EyeOff,
   Copy,
-  Plus,
-  Zap,
-  HelpCircle,
   Play,
 } from 'lucide-react';
 import { ApiKeyStatus } from '../types';
@@ -36,10 +33,7 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
   onKeySaved,
 }) => {
   const [primaryKey, setPrimaryKey] = useState('');
-  const [backupKey, setBackupKey] = useState('');
   const [showPrimaryKey, setShowPrimaryKey] = useState(false);
-  const [showBackupKey, setShowBackupKey] = useState(false);
-  const [showBackupSection, setShowBackupSection] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
   const [isTestingVoice, setIsTestingVoice] = useState(false);
@@ -54,6 +48,10 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
       setError(null);
       setSuccessMessage(null);
       setVoiceTestMessage(null);
+      // Purge obsolete backup-key entries safely from browser storage without removing primary key or memories
+      ['c2_backup_api_key', 'c2_backup_key', 'backupApiKey', 'backupKey', 'c2_active_key_slot'].forEach((k) => {
+        safeStorage.removeItem(k);
+      });
       fetchKeyStatus();
     }
   }, [isOpen, mode]);
@@ -63,9 +61,6 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
       const res = await fetch('/api/c2/keys/status');
       const data: ApiKeyStatus = await res.json();
       setCurrentStatus(data);
-      if (data.hasBackupKey) {
-        setShowBackupSection(true);
-      }
     } catch (e) {
       console.error('Failed to fetch key status:', e);
     }
@@ -74,7 +69,7 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
   const handleSaveKeys = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!primaryKey.trim()) {
-      setError('Please enter your Gemini API key.');
+      setError('Please enter your Primary Gemini API key.');
       return;
     }
 
@@ -83,34 +78,25 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
     setSuccessMessage(null);
 
     try {
-      const endpoint = mode === 'quota_exhausted' ? '/api/c2/keys/replace-active' : '/api/c2/keys/save';
-      const payload =
-        mode === 'quota_exhausted'
-          ? { newKey: primaryKey.trim() }
-          : { primaryKey: primaryKey.trim(), backupKey: backupKey.trim() || undefined };
-
-      const res = await fetch(endpoint, {
+      const res = await fetch('/api/c2/keys/save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ primaryKey: primaryKey.trim() }),
       });
 
       const data = await res.json();
 
       if (!res.ok || !data.success) {
-        setError(data.message || 'The Gemini API key could not be verified. Please check your key.');
+        setError(data.message || 'The Primary Gemini API key could not be verified.');
         return;
       }
 
-      setSuccessMessage(data.message || 'Gemini API key verified & activated!');
+      setSuccessMessage(data.message || 'Primary Gemini API key verified & activated!');
       setPrimaryKey('');
-      setBackupKey('');
 
-      // Mark onboarding as completed so it never asks automatically again
       safeStorage.setItem('c2_api_key_onboarding_completed', 'true');
       safeStorage.setItem('c2_has_saved_key', 'true');
 
-      // Refresh status
       await fetchKeyStatus();
 
       if (currentStatus) {
@@ -122,10 +108,8 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
         });
       }
 
-      // Automatically play voice preview test to demonstrate Gemini Voice
       handleTestVoice();
 
-      // Auto close after brief celebration
       setTimeout(() => {
         onClose();
       }, 1800);
@@ -197,15 +181,11 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
     }
   };
 
-  const handlePasteKey = async (isBackup: boolean = false) => {
+  const handlePasteKey = async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
-        if (isBackup) {
-          setBackupKey(text.trim());
-        } else {
-          setPrimaryKey(text.trim());
-        }
+        setPrimaryKey(text.trim());
       }
     } catch (e) {
       console.log('Clipboard access not permitted');
@@ -239,19 +219,19 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
             <div>
               <h2 className="text-base font-bold text-white flex items-center gap-2">
                 {mode === 'onboarding' && 'Activate Gemini Voice & AI Engine'}
-                {mode === 'quota_exhausted' && 'Gemini Free-Tier Quota Reached'}
-                {mode === 'settings' && 'Gemini API Keys & Voice Settings'}
+                {mode === 'quota_exhausted' && 'Primary Key Quota Notice'}
+                {mode === 'settings' && 'Primary Gemini API Key & Models'}
                 <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  Zero Billing
+                  Single Primary Key
                 </span>
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
                 {mode === 'onboarding' &&
-                  'Connect your free Gemini key once. C2 will save it and never ask again.'}
+                  'Connect your Primary Gemini API key once. C2 will save it securely.'}
                 {mode === 'quota_exhausted' &&
-                  'Your free quota was reached. Enter another Gemini API key to continue without waiting.'}
+                  'Rate limit or quota reached on your Primary Gemini API key. Check your limits or update your key.'}
                 {mode === 'settings' &&
-                  'Manage your primary & backup keys for automatic quota fallback.'}
+                  'Manage and verify your single Primary Gemini API key.'}
               </p>
             </div>
           </div>
@@ -284,21 +264,12 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
           {currentStatus?.hasKey && mode !== 'quota_exhausted' && (
             <div className="p-3 rounded-xl bg-white/5 border border-white/10 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-slate-400 font-medium">Active Gemini Key:</span>
+                <span className="text-slate-400 font-medium">Primary Gemini API Key:</span>
                 <span className="font-mono text-emerald-400 flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   {currentStatus.primaryKeyMasked || 'Configured'}
-                  {currentStatus.activeKeyType === 'backup' && ' (Backup Active)'}
                 </span>
               </div>
-              {currentStatus.hasBackupKey && (
-                <div className="flex items-center justify-between text-slate-400">
-                  <span>Backup Key (Auto-fallback):</span>
-                  <span className="font-mono text-cyan-300">
-                    {currentStatus.backupKeyMasked || 'Configured'}
-                  </span>
-                </div>
-              )}
             </div>
           )}
 
@@ -309,12 +280,12 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
               <div className="flex items-center justify-between text-xs">
                 <label className="font-medium text-slate-200 flex items-center gap-1.5">
                   <Key className="w-3.5 h-3.5 text-violet-400" />
-                  {mode === 'quota_exhausted' ? 'New / Replacement Gemini API Key' : 'Gemini API Key'}
+                  Primary Gemini API Key
                   <span className="text-rose-400">*</span>
                 </label>
                 <button
                   type="button"
-                  onClick={() => handlePasteKey(false)}
+                  onClick={handlePasteKey}
                   className="text-violet-400 hover:text-violet-300 text-[11px] flex items-center gap-1 cursor-pointer"
                 >
                   <Copy className="w-3 h-3" /> Paste
@@ -341,60 +312,6 @@ export const GeminiKeyManagerModal: React.FC<GeminiKeyManagerModalProps> = ({
                 </button>
               </div>
             </div>
-
-            {/* Optional Backup Key Section (Automatic Quota Protection) */}
-            {mode !== 'quota_exhausted' && (
-              <div className="space-y-2 pt-1">
-                {!showBackupSection ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowBackupSection(true)}
-                    className="text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Backup Key (Automatic quota fallback)</span>
-                  </button>
-                ) : (
-                  <div className="p-3 rounded-xl bg-cyan-950/20 border border-cyan-500/20 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <label className="font-medium text-cyan-200 flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5 text-cyan-400" />
-                        Secondary / Backup Key (Optional)
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => handlePasteKey(true)}
-                        className="text-cyan-400 hover:text-cyan-300 text-[11px] flex items-center gap-1 cursor-pointer"
-                      >
-                        <Copy className="w-3 h-3" /> Paste
-                      </button>
-                    </div>
-
-                    <div className="relative flex items-center">
-                      <input
-                        id="gemini-backup-api-key-input"
-                        type={showBackupKey ? 'text' : 'password'}
-                        value={backupKey}
-                        onChange={(e) => setBackupKey(e.target.value)}
-                        placeholder="AIzaSy... (Switched automatically if quota reached)"
-                        autoComplete="off"
-                        className="w-full px-3.5 py-2 bg-black/40 border border-cyan-500/30 rounded-xl text-white text-xs font-mono placeholder:text-slate-600 focus:outline-hidden focus:border-cyan-400 transition-colors pr-10"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowBackupKey(!showBackupKey)}
-                        className="absolute right-3 text-slate-400 hover:text-slate-200 cursor-pointer"
-                      >
-                        {showBackupKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-cyan-300/70">
-                      If primary key hits Google's free-tier quota (RESOURCE_EXHAUSTED), C2 will automatically rotate to this backup key with zero interruption.
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
 
             {/* Error Message Display */}
             {error && (

@@ -367,18 +367,10 @@ export class LiveSession {
           break;
         }
 
-        case 'key_rotated': {
-          console.log('[LIVE] Gemini API key rotated to backup:', msg.message);
-          this.stateManager.setNotice(
-            msg.message || 'Primary Gemini key quota reached. Automatically switched to backup key.'
-          );
-          break;
-        }
-
         case 'quota_exhausted': {
           console.warn('[LIVE] Gemini API quota exhausted:', msg.message);
           this.stateManager.setNotice(
-            msg.message || 'Gemini API key quota has been exhausted. Please enter another key.'
+            msg.message || 'Primary Gemini API key quota reached. Check your plan limits or retry later.'
           );
           this.quotaListeners.forEach((listener) => listener(msg.message || 'Quota exhausted.'));
           break;

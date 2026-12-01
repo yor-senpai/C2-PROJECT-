@@ -15,12 +15,16 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.ContextCompat
+import com.c2.companion.agent.C2AgentEventBus
+import com.c2.companion.model.C2AssistantStatus
+import com.c2.companion.model.VoiceEngineKind
 import java.util.Locale
 import java.util.UUID
 
 /**
- * Mode B Voice Engine: Android SpeechRecognizer + TextToSpeech with C2 language
- * mapping (`hinglish`/`hi`/`en`), speech rate tuning, and subtle earcon chimes.
+ * Voice Command STT Engine (Android SpeechRecognizer) + OPTIONAL Android System TTS fallback.
+ * Primary speech output is handled by `GeminiTtsEngine` (Pipeline A) and `GeminiLiveClient` (Pipeline B).
+ * Android system TextToSpeech is never initialized or used unless explicitly enabled by user fallback setting.
  */
 class C2VoiceCommandEngine(
     private val context: Context,
@@ -64,12 +68,31 @@ class C2VoiceCommandEngine(
         mainHandler.post {
             val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
             recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = onListeningChanged(true)
+                override fun onReadyForSpeech(params: Bundle?) {
+                    C2AgentEventBus.publishStatus(
+                        status = C2AssistantStatus.LISTENING,
+                        explanation = "Listening for voice command...",
+                        isListening = true,
+                    )
+                    onListeningChanged(true)
+                }
                 override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onRmsChanged(rmsdB: Float) {
+                    val norm = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    C2AgentEventBus.updateAudioLevel(norm)
+                }
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = onListeningChanged(false)
+                override fun onEndOfSpeech() {
+                    C2AgentEventBus.updateAudioLevel(0f)
+                    C2AgentEventBus.publishStatus(
+                        status = C2AssistantStatus.UNDERSTANDING,
+                        explanation = "Processing speech...",
+                        isListening = false,
+                    )
+                    onListeningChanged(false)
+                }
                 override fun onError(error: Int) {
+                    C2AgentEventBus.updateAudioLevel(0f)
                     onListeningChanged(false)
                     onError(mapSpeechError(error))
                 }
@@ -113,10 +136,16 @@ class C2VoiceCommandEngine(
         }
     }
 
-    fun speak(text: String) {
-        if (text.isBlank()) return
+    /**
+     * Explicit optional Android system TTS fallback — ONLY called when `allowAndroidTtsFallback`
+     * is manually enabled in Settings -> Gemini Voice Studio.
+     */
+    fun speakAndroidFallback(text: String) {
+        val clean = GeminiTtsEngine.normalizeSpeechText(text)
+        if (clean.isBlank()) return
+        C2AgentEventBus.updateVoiceMeta(VoiceEngineKind.ANDROID_TTS_FALLBACK, "System TTS")
         if (tts == null) {
-            pendingUtterance = text
+            pendingUtterance = clean
             tts = TextToSpeech(context.applicationContext) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
                 if (ttsReady) {
@@ -143,9 +172,9 @@ class C2VoiceCommandEngine(
                 }
             }
         } else if (ttsReady) {
-            enqueueSpeak(text)
+            enqueueSpeak(clean)
         } else {
-            pendingUtterance = text
+            pendingUtterance = clean
         }
     }
 

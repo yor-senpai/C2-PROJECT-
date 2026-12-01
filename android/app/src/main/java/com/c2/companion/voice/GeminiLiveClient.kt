@@ -15,8 +15,12 @@ import android.os.Looper
 import android.util.Base64
 import androidx.core.content.ContextCompat
 import com.c2.companion.accessibility.SecretPatterns
+import com.c2.companion.agent.C2AgentEventBus
+import com.c2.companion.agent.LlmClient
+import com.c2.companion.model.C2AssistantStatus
 import com.c2.companion.model.C2AvatarState
 import com.c2.companion.model.C2Defaults
+import com.c2.companion.model.VoiceEngineKind
 import com.c2.companion.network.C2Network
 import okhttp3.Request
 import okhttp3.Response
@@ -91,6 +95,14 @@ class GeminiLiveClient(
         resumeHandle.set(null)
         reconnectAttempts.set(0)
         running.set(true)
+        C2AgentEventBus.updateVoiceMeta(VoiceEngineKind.GEMINI_LIVE, activeVoiceName)
+        C2AgentEventBus.publishStatus(
+            status = C2AssistantStatus.THINKING,
+            explanation = "Connecting to Gemini Live ($activeModel)...",
+            isListening = false,
+            isSpeaking = false,
+            isBusy = true,
+        )
 
         CommAudio.enter(context)
         openSocketConnection()
@@ -128,8 +140,21 @@ class GeminiLiveClient(
 
                 override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                     if (sessionIdCounter.get() != currentSession) return
-                    val reason = SecretPatterns.redact(t.message ?: "WebSocket connection failed")
+                    val httpCode = response?.code ?: 0
+                    val bodyStr = runCatching { response?.body?.string().orEmpty() }.getOrDefault("")
+                    val detailed = if (httpCode >= 400) {
+                        LlmClient.classifyHttpError(
+                            statusCode = httpCode,
+                            rawBody = bodyStr.ifBlank { t.message.orEmpty() },
+                            retryAfterHeader = response?.header("Retry-After"),
+                            requestedModel = activeModel,
+                        ).userMessage
+                    } else {
+                        SecretPatterns.redact(t.message ?: "WebSocket connection failed")
+                    }
+                    val transientRetry = httpCode == 0 || httpCode >= 500 || httpCode == 429
                     val canRetry = running.get() &&
+                        transientRetry &&
                         resumeHandle.get() != null &&
                         reconnectAttempts.incrementAndGet() <= MAX_RECONNECTS
                     if (canRetry) {
@@ -140,7 +165,14 @@ class GeminiLiveClient(
                             }
                         }, 1000L)
                     } else if (running.get()) {
-                        postError("Gemini Live error: $reason")
+                        C2AgentEventBus.publishStatus(
+                            status = C2AssistantStatus.ERROR,
+                            explanation = detailed,
+                            isListening = false,
+                            isSpeaking = false,
+                            isBusy = false,
+                        )
+                        postError("Gemini Live error: $detailed")
                         stop()
                     }
                 }
@@ -172,6 +204,13 @@ class GeminiLiveClient(
             reconnectAttempts.set(0)
             postCaption("Live Ready · Listening...")
             postState(C2AvatarState.IDLE)
+            C2AgentEventBus.publishStatus(
+                status = C2AssistantStatus.LISTENING,
+                explanation = "Gemini Live bidirectional audio active.",
+                isListening = true,
+                isSpeaking = false,
+                isBusy = true,
+            )
             beginAudioCaptureAndPlayback(ws, sessionId)
         }
 
@@ -179,6 +218,13 @@ class GeminiLiveClient(
             interruptPlayback()
             outputCaptionBuffer.clear()
             postState(C2AvatarState.IDLE)
+            C2AgentEventBus.publishStatus(
+                status = C2AssistantStatus.LISTENING,
+                explanation = "Interrupted · Listening...",
+                isListening = true,
+                isSpeaking = false,
+                isBusy = true,
+            )
         }
 
         frame.inputTranscript?.takeIf { it.isNotBlank() }?.let { heard ->
@@ -193,6 +239,14 @@ class GeminiLiveClient(
         for (b64 in frame.audioBase64) {
             val pcm = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: continue
             postState(C2AvatarState.TALKING)
+            C2AgentEventBus.publishStatus(
+                status = C2AssistantStatus.SPEAKING,
+                explanation = "C2 is speaking in Gemini Live ($activeVoiceName)...",
+                isListening = true,
+                isSpeaking = true,
+                isBusy = true,
+            )
+            C2AgentEventBus.updateAudioLevel(GeminiTtsEngine.computePcm16Rms(pcm, 0, pcm.size))
             writePlaybackPcm(pcm)
         }
 
@@ -202,7 +256,17 @@ class GeminiLiveClient(
             if (completeText.isNotEmpty()) {
                 postTranscript("assistant", completeText)
             }
-            if (running.get()) postState(C2AvatarState.IDLE)
+            if (running.get()) {
+                postState(C2AvatarState.IDLE)
+                C2AgentEventBus.updateAudioLevel(0f)
+                C2AgentEventBus.publishStatus(
+                    status = C2AssistantStatus.LISTENING,
+                    explanation = "Gemini Live listening...",
+                    isListening = true,
+                    isSpeaking = false,
+                    isBusy = true,
+                )
+            }
         }
 
         if (frame.goAwayTimeLeftMs != null && running.get() && resumeHandle.get() != null) {
@@ -365,6 +429,14 @@ class GeminiLiveClient(
         }
 
         CommAudio.leave(context)
+        C2AgentEventBus.updateAudioLevel(0f)
+        C2AgentEventBus.publishStatus(
+            status = C2AssistantStatus.READY,
+            explanation = "Gemini Live session closed.",
+            isListening = false,
+            isSpeaking = false,
+            isBusy = false,
+        )
         postState(C2AvatarState.IDLE)
     }
 

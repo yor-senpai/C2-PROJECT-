@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - aura-feature-integration
+      - c2-v5-voice-ui-overhaul
   workflow_dispatch:
     inputs:
       publish_release:

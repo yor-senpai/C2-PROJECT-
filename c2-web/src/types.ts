@@ -173,11 +173,9 @@ export interface AndroidDeviceState {
 
 export interface ApiKeyStatus {
   hasKey: boolean;
-  activeKeyType: 'primary' | 'backup';
-  hasBackupKey: boolean;
   quotaExhausted: boolean;
   primaryKeyMasked: string | null;
-  backupKeyMasked: string | null;
   tier: string;
   liveVoiceReady: boolean;
+  ttsModel?: string;
 }

@@ -3,6 +3,7 @@ package com.c2.companion.agent
 import com.c2.companion.accessibility.SecretPatterns
 import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
+import com.c2.companion.model.C2AssistantStatus
 import com.c2.companion.model.C2PendingConfirmation
 import com.c2.companion.model.RiskLevel
 import com.c2.companion.skills.C2SkillRepository
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 data class AgentStepEvent(
+    val status: C2AssistantStatus,
     val label: String,
     val detail: String,
 )
@@ -26,6 +28,8 @@ data class AgentRunResult(
     val notice: String? = null,
     val savedMemories: List<Pair<String, String>> = emptyList(),
     val usedModel: String? = null,
+    val isError: Boolean = false,
+    val errorCategory: String? = null,
 )
 
 class C2AgentLoop(
@@ -47,6 +51,12 @@ class C2AgentLoop(
     ): AgentRunResult {
         val guard = ActionGuard(readOnlyMode = readOnlyMode)
         guard.resetTurn()
+        C2AgentEventBus.setPaused(false)
+        C2AgentEventBus.publishStatus(
+            status = C2AssistantStatus.UNDERSTANDING,
+            explanation = "Understanding your request...",
+            isBusy = true,
+        )
 
         val systemPrompt = C2Personality.buildSystemPrompt(
             memoriesBlock = memoryRepo.buildMemoriesPromptBlock(),
@@ -65,30 +75,54 @@ class C2AgentLoop(
 
         for (step in 1..MAX_STEPS) {
             currentCoroutineContext().ensureActive()
-            onStep(AgentStepEvent("Thinking", "Step $step/$MAX_STEPS · querying Gemini"))
+            C2AgentEventBus.awaitIfPaused()
+            currentCoroutineContext().ensureActive()
+
+            val stepStatus = if (step == 1) C2AssistantStatus.THINKING else C2AssistantStatus.VERIFYING
+            val stepDetail = if (step == 1) {
+                "Step $step/$MAX_STEPS · querying ${store.getModel()}"
+            } else {
+                "Checking the result (step $step/$MAX_STEPS)..."
+            }
+            C2AgentEventBus.publishStatus(stepStatus, stepDetail, isBusy = true)
+            onStep(AgentStepEvent(stepStatus, stepStatus.headline, stepDetail))
 
             val turnResult = try {
                 llmClient.generate(
                     primaryKey = store.getPrimaryApiKey(),
-                    backupKey = store.getBackupApiKey(),
-                    activeSlot = store.getActiveKeySlot(),
                     model = store.getModel(),
                     fallbackModel = store.getFallbackModel(),
                     systemInstruction = systemPrompt,
                     messages = transcript,
                     inlineImageBase64 = if (step == 1) inlineImageBase64 else null,
-                    onKeyRotated = { newSlot, msg ->
-                        store.setActiveKeySlot(newSlot)
-                        notices += msg
+                    onStatusNotice = { noticeMsg ->
+                        notices += noticeMsg
+                        C2AgentEventBus.publishStatus(C2AssistantStatus.THINKING, noticeMsg, isBusy = true)
+                        onStep(AgentStepEvent(C2AssistantStatus.THINKING, "Retrying", noticeMsg))
                     },
                 )
             } catch (ce: CancellationException) {
+                C2AgentEventBus.publishStatus(C2AssistantStatus.READY, "Cancelled cleanly.", isBusy = false)
                 throw ce
-            } catch (e: Exception) {
+            } catch (e: LlmHttpException) {
+                val safeMsg = SecretPatterns.redact(e.classification.userMessage)
+                C2AgentEventBus.publishStatus(C2AssistantStatus.ERROR, safeMsg, isBusy = false)
                 return AgentRunResult(
-                    reply = "Error: ${SecretPatterns.redact(e.message ?: "Request failed.")}",
+                    reply = "Error: $safeMsg",
                     notice = notices.distinct().joinToString(" ").ifBlank { null },
                     usedModel = lastModel,
+                    isError = true,
+                    errorCategory = e.classification.categoryLabel,
+                )
+            } catch (e: Exception) {
+                val safeMsg = SecretPatterns.redact(e.message ?: "Request failed.")
+                C2AgentEventBus.publishStatus(C2AssistantStatus.ERROR, safeMsg, isBusy = false)
+                return AgentRunResult(
+                    reply = "Error: $safeMsg",
+                    notice = notices.distinct().joinToString(" ").ifBlank { null },
+                    usedModel = lastModel,
+                    isError = true,
+                    errorCategory = "Request Error",
                 )
             }
 
@@ -108,11 +142,17 @@ class C2AgentLoop(
                 }
                 val clean = ReplySanitizer.sanitizeFinalReply(turnResult.text)
                     .ifBlank { "Done." }
+                C2AgentEventBus.publishStatus(
+                    status = C2AssistantStatus.COMPLETED,
+                    explanation = "Your task is complete.",
+                    isBusy = false,
+                )
                 return AgentRunResult(
                     reply = SecretPatterns.redact(clean),
                     notice = notices.distinct().joinToString(" ").ifBlank { null },
                     savedMemories = extractedSaved,
                     usedModel = lastModel,
+                    isError = false,
                 )
             }
 
@@ -123,7 +163,8 @@ class C2AgentLoop(
 
             when (val guardDecision = guard.beforeTool(toolName, normalizedArgs, isWrite, risk == RiskLevel.HIGH)) {
                 is ActionGuard.Decision.Block -> {
-                    onStep(AgentStepEvent("Safety Guard", guardDecision.reason))
+                    C2AgentEventBus.publishStatus(C2AssistantStatus.EXECUTING, guardDecision.reason, isBusy = true)
+                    onStep(AgentStepEvent(C2AssistantStatus.EXECUTING, "Safety Guard", guardDecision.reason))
                     transcript += "assistant" to turnResult.text
                     transcript += "user" to "Tool '$toolName' blocked by ActionGuard: ${guardDecision.reason}"
                     continue
@@ -132,7 +173,12 @@ class C2AgentLoop(
             }
 
             if (risk == RiskLevel.HIGH) {
-                onStep(AgentStepEvent("Awaiting Confirmation", "Confirm `$toolName`"))
+                C2AgentEventBus.publishStatus(
+                    C2AssistantStatus.NEEDS_PERMISSION,
+                    "Awaiting your approval for `$toolName`.",
+                    isBusy = true,
+                )
+                onStep(AgentStepEvent(C2AssistantStatus.NEEDS_PERMISSION, "Confirmation", "Confirm `$toolName`"))
                 val approved = requestConfirmation(
                     C2PendingConfirmation(
                         toolName = toolName,
@@ -142,26 +188,40 @@ class C2AgentLoop(
                     ),
                 )
                 if (!approved) {
-                    onStep(AgentStepEvent("Cancelled by User", "Skipped `$toolName`"))
+                    onStep(AgentStepEvent(C2AssistantStatus.READY, "Cancelled by User", "Skipped `$toolName`"))
                     transcript += "assistant" to turnResult.text
                     transcript += "user" to "User denied confirmation for tool '$toolName'. Acknowledge and respect their choice."
                     continue
                 }
             }
 
-            onStep(AgentStepEvent("Executing", "$toolName(...)"))
+            C2AgentEventBus.awaitIfPaused()
+            val (toolStatus, toolExplain) = C2AgentEventBus.statusForToolCall(toolName)
+            C2AgentEventBus.publishStatus(toolStatus, toolExplain, isBusy = true)
+            onStep(AgentStepEvent(toolStatus, toolStatus.headline, toolExplain))
+
             val result = toolRegistry.execute(toolName, arguments)
-            onStep(AgentStepEvent(if (result.ok) "Verified" else "Tool Issue", result.summary.take(120)))
+            if (!result.ok && result.summary.contains("permission", ignoreCase = true) ||
+                result.summary.contains("not enabled", ignoreCase = true)
+            ) {
+                C2AgentEventBus.publishStatus(C2AssistantStatus.NEEDS_PERMISSION, result.summary.take(110), isBusy = true)
+                onStep(AgentStepEvent(C2AssistantStatus.NEEDS_PERMISSION, "Permission Needed", result.summary.take(120)))
+            } else {
+                C2AgentEventBus.publishStatus(C2AssistantStatus.VERIFYING, "Checking the result...", isBusy = true)
+                onStep(AgentStepEvent(C2AssistantStatus.VERIFYING, "Verifying", result.summary.take(120)))
+            }
 
             transcript += "assistant" to turnResult.text
             transcript += "user" to "Tool `$toolName` result (ok=${result.ok}):\n${result.summary}\nContinue or provide your final reply."
         }
 
+        C2AgentEventBus.publishStatus(C2AssistantStatus.COMPLETED, "Turn limit reached safely.", isBusy = false)
         return AgentRunResult(
             reply = "I reached the maximum 8-step safety limit for this turn. Tell me if you'd like me to continue from here.",
             notice = notices.distinct().joinToString(" ").ifBlank { null },
             savedMemories = extractedSaved,
             usedModel = lastModel,
+            isError = false,
         )
     }
 

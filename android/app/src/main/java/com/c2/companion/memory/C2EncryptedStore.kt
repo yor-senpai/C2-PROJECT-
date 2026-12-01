@@ -14,6 +14,7 @@ interface KeyValueStore {
     fun putBoolean(key: String, value: Boolean)
     fun getFloat(key: String, default: Float = 1.0f): Float
     fun putFloat(key: String, value: Float)
+    fun contains(key: String): Boolean
     fun remove(key: String)
 }
 
@@ -35,6 +36,10 @@ class InMemoryKeyValueStore : KeyValueStore {
     override fun getFloat(key: String, default: Float): Float = floats[key] ?: default
     override fun putFloat(key: String, value: Float) {
         floats[key] = value
+    }
+
+    override fun contains(key: String): Boolean {
+        return strings.containsKey(key) || booleans.containsKey(key) || floats.containsKey(key)
     }
 
     override fun remove(key: String) {
@@ -70,6 +75,9 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
         }
         isHardwareEncrypted = encrypted
         storageWarning = warning
+
+        // Safely clean obsolete dual-key/rotation entries without touching Primary Key or user data
+        purgeObsoleteKeyEntries(this)
     }
 
     override fun getString(key: String, default: String): String = prefs.getString(key, default) ?: default
@@ -87,6 +95,8 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
         prefs.edit().putFloat(key, value).apply()
     }
 
+    override fun contains(key: String): Boolean = prefs.contains(key)
+
     override fun remove(key: String) {
         prefs.edit().remove(key).apply()
     }
@@ -94,30 +104,17 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
     fun getPrimaryApiKey(): String = getString(KEY_API_KEY, "").trim()
     fun setPrimaryApiKey(value: String) = putString(KEY_API_KEY, value.trim())
 
-    fun getBackupApiKey(): String = getString(KEY_BACKUP_API_KEY, "").trim()
-    fun setBackupApiKey(value: String) = putString(KEY_BACKUP_API_KEY, value.trim())
-
-    fun getActiveKeySlot(): String = getString(KEY_ACTIVE_SLOT, "primary").ifBlank { "primary" }
-    fun setActiveKeySlot(slot: String) {
-        putString(KEY_ACTIVE_SLOT, if (slot == "backup") "backup" else "primary")
-    }
-
-    fun getApiKey(): String {
-        val primary = getPrimaryApiKey()
-        val backup = getBackupApiKey()
-        return if (getActiveKeySlot() == "backup" && backup.isNotEmpty()) backup
-        else primary.ifEmpty { backup }
-    }
-
-    fun setApiKey(value: String) {
-        if (getActiveKeySlot() == "backup") setBackupApiKey(value) else setPrimaryApiKey(value)
-    }
+    fun getApiKey(): String = getPrimaryApiKey()
+    fun setApiKey(value: String) = setPrimaryApiKey(value)
 
     fun getModel(): String = getString(KEY_MODEL, C2Defaults.DEFAULT_CHAT_MODEL).ifBlank { C2Defaults.DEFAULT_CHAT_MODEL }
     fun setModel(value: String) = putString(KEY_MODEL, value.trim())
 
     fun getFallbackModel(): String = getString(KEY_FALLBACK_MODEL, C2Defaults.FALLBACK_CHAT_MODEL).ifBlank { C2Defaults.FALLBACK_CHAT_MODEL }
     fun setFallbackModel(value: String) = putString(KEY_FALLBACK_MODEL, value.trim())
+
+    fun getTtsModel(): String = getString(KEY_TTS_MODEL, C2Defaults.DEFAULT_TTS_MODEL).ifBlank { C2Defaults.DEFAULT_TTS_MODEL }
+    fun setTtsModel(value: String) = putString(KEY_TTS_MODEL, value.trim())
 
     fun getLiveModel(): String = getString(KEY_LIVE_MODEL, C2Defaults.DEFAULT_LIVE_MODEL).ifBlank { C2Defaults.DEFAULT_LIVE_MODEL }
     fun setLiveModel(value: String) = putString(KEY_LIVE_MODEL, value.trim())
@@ -133,6 +130,9 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
 
     fun getSoundEffectsEnabled(): Boolean = getBoolean(KEY_SOUNDS, true)
     fun setSoundEffectsEnabled(enabled: Boolean) = putBoolean(KEY_SOUNDS, enabled)
+
+    fun getAllowAndroidTtsFallback(): Boolean = getBoolean(KEY_ANDROID_TTS_FALLBACK, false)
+    fun setAllowAndroidTtsFallback(enabled: Boolean) = putBoolean(KEY_ANDROID_TTS_FALLBACK, enabled)
 
     fun getUserTitle(): String = getString(KEY_USER_TITLE, "Master").ifBlank { "Master" }
     fun setUserTitle(title: String) = putString(KEY_USER_TITLE, title.trim().ifBlank { "Master" })
@@ -167,6 +167,12 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
     fun getOverlayEnabled(): Boolean = getBoolean(KEY_OVERLAY_ENABLED, false)
     fun setOverlayEnabled(enabled: Boolean) = putBoolean(KEY_OVERLAY_ENABLED, enabled)
 
+    fun getWakeWordEnabled(): Boolean = getBoolean(KEY_WAKE_WORD_ENABLED, false)
+    fun setWakeWordEnabled(enabled: Boolean) = putBoolean(KEY_WAKE_WORD_ENABLED, enabled)
+
+    fun getBackgroundServiceEnabled(): Boolean = getBoolean(KEY_BG_SERVICE_ENABLED, false)
+    fun setBackgroundServiceEnabled(enabled: Boolean) = putBoolean(KEY_BG_SERVICE_ENABLED, enabled)
+
     fun getMcpToken(): String {
         val existing = getString(KEY_MCP_TOKEN, "")
         if (existing.isNotBlank()) return existing
@@ -179,16 +185,16 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
 
     companion object {
         private const val PREF_NAME = "c2_secure_vault"
-        private const val KEY_API_KEY = "gemini_api_key"
-        private const val KEY_BACKUP_API_KEY = "gemini_backup_api_key"
-        private const val KEY_ACTIVE_SLOT = "gemini_active_slot"
+        const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_MODEL = "gemini_model"
         private const val KEY_FALLBACK_MODEL = "gemini_fallback_model"
+        private const val KEY_TTS_MODEL = "gemini_tts_model"
         private const val KEY_LIVE_MODEL = "gemini_live_model"
         private const val KEY_LIVE_VOICE = "gemini_live_voice"
         private const val KEY_TTS_SPEED = "tts_speed"
         private const val KEY_LANG = "preferred_language"
         private const val KEY_SOUNDS = "sound_effects_enabled"
+        private const val KEY_ANDROID_TTS_FALLBACK = "allow_android_tts_fallback"
         private const val KEY_USER_TITLE = "user_title"
         private const val KEY_AVATAR_VIDEO = "avatar_video_enabled"
         private const val KEY_TOUCH_BOUNDARIES = "touch_boundaries_enabled"
@@ -198,5 +204,23 @@ class C2EncryptedStore(context: Context) : KeyValueStore {
         private const val KEY_MCP_TOKEN = "mcp_bearer_token"
         private const val KEY_PERF_MODE = "perf_mode"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
+        private const val KEY_WAKE_WORD_ENABLED = "wake_word_enabled"
+        private const val KEY_BG_SERVICE_ENABLED = "bg_service_enabled"
+
+        private val OBSOLETE_KEYS = listOf(
+            "gemini_backup_api_key",
+            "gemini_active_slot",
+            "backup_api_key",
+            "fallback_api_key",
+            "active_key_slot",
+        )
+
+        fun purgeObsoleteKeyEntries(store: KeyValueStore) {
+            OBSOLETE_KEYS.forEach { legacy ->
+                if (store.contains(legacy)) {
+                    store.remove(legacy)
+                }
+            }
+        }
     }
 }
