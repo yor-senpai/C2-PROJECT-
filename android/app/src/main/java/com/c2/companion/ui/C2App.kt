@@ -1132,7 +1132,7 @@ fun C2App(
                                 Text(
                                     text = if (liveMuted) "Unmute Mic" else "Mute Mic",
                                     fontSize = 11.sp,
-                                    color = if (liveMuted) C2Colors.StatusWarning else C2Colors.AccentCyan,
+                                    color = if (liveMuted) C2Colors.StatusWarning else C2Colors.AccentViolet,
                                 )
                             },
                             colors = AssistChipDefaults.assistChipColors(containerColor = C2Colors.GlassSurface),

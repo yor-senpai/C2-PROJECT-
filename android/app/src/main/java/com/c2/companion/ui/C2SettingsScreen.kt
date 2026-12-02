@@ -937,7 +937,7 @@ fun C2SettingsScreen(
                         if (lastWakeStart != null) {
                             Text(
                                 text = "Latest Latency Trace: $lastWakeStart",
-                                color = C2Colors.AccentCyan,
+                                color = C2Colors.StatusSuccess,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -977,7 +977,7 @@ fun C2SettingsScreen(
                                         val entryColor = when (entry.level) {
                                             C2LogLevel.ERROR -> C2Colors.StatusError
                                             C2LogLevel.WARN -> C2Colors.StatusWarning
-                                            C2LogLevel.INFO -> C2Colors.AccentCyan
+                                            C2LogLevel.INFO -> C2Colors.TextPrimary
                                             C2LogLevel.DEBUG -> C2Colors.TextMuted
                                         }
                                         Text(

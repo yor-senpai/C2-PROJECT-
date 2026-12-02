@@ -645,7 +645,7 @@ class GeminiLiveClient(
         }
         C2Logger.i(TAG, if (mute) "Gemini Live microphone muted." else "Gemini Live microphone unmuted.")
         C2AgentEventBus.publishStatus(
-            status = if (mute) C2AssistantStatus.PAUSED else C2AssistantStatus.LISTENING,
+            status = if (mute) C2AssistantStatus.READY else C2AssistantStatus.LISTENING,
             explanation = if (mute) "Live mic muted." else "Live mic listening...",
             isListening = !mute,
         )
