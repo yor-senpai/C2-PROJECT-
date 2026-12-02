@@ -108,6 +108,7 @@ import com.c2.companion.model.GeminiTtsState
 import com.c2.companion.model.MicOwnershipState
 import com.c2.companion.model.VoiceEngineKind
 import com.c2.companion.model.VoiceMode
+import com.c2.companion.logging.C2Logger
 import com.c2.companion.model.WakeWordState
 import com.c2.companion.overlay.C2OverlayService
 import com.c2.companion.perf.DevicePerformanceProfile
@@ -118,6 +119,7 @@ import com.c2.companion.tools.C2ToolRegistry
 import com.c2.companion.ui.theme.C2Colors
 import com.c2.companion.voice.C2AudioCoordinator
 import com.c2.companion.voice.C2VoiceCommandEngine
+import com.c2.companion.voice.C2WakeWordModelManager
 import com.c2.companion.voice.GeminiLiveClient
 import com.c2.companion.voice.GeminiTtsEngine
 import com.c2.companion.voice.MicOwner
@@ -209,6 +211,8 @@ fun C2App(
     val isLiveSessionOpen = runtimeState.geminiLiveState == GeminiLiveState.CONNECTING ||
         runtimeState.geminiLiveState == GeminiLiveState.CONNECTED ||
         runtimeState.geminiLiveState == GeminiLiveState.RECONNECTING
+    var liveMuted by remember { mutableStateOf(false) }
+    var prevLiveSessionOpen by remember { mutableStateOf(false) }
 
     val videoMode = remember(settingsRevision) { store.getAvatarVideoEnabled() }
     val touchBounds = remember(settingsRevision) { store.getTouchBoundariesEnabled() }
@@ -529,13 +533,16 @@ fun C2App(
 
     fun toggleLiveVoice(forceStart: Boolean = false) {
         if (isLiveSessionOpen && !forceStart) {
+            liveMuted = false
             liveClient.stop()
+            C2ForegroundService.syncLiveCallNotification(context, active = false, muted = false)
             syncBackgroundServices()
             caption = "Gemini Live ended."
             return
         }
         if (isLiveSessionOpen && forceStart) return
         if (!ensureMicPermissionOrPrompt()) return
+        liveMuted = false
         val key = store.getPrimaryApiKey()
         if (key.isBlank()) {
             showSettings = true
@@ -567,6 +574,8 @@ fun C2App(
             withMic = true,
             startMcp = mcpEnabled,
             wakeWord = store.getWakeWordEnabled(),
+            liveActive = true,
+            liveMuted = false,
         )
         liveClient.start(
             apiKey = key,
@@ -579,6 +588,7 @@ fun C2App(
     LaunchedEffect(Unit) {
         delay(100L)
         avatarReady = true
+        C2WakeWordModelManager.refreshStatus(context)
         C2RuntimeStateManager.setVoiceMode(voiceMode)
         C2RuntimeStateManager.setActiveChatModel(store.getModel())
         C2AgentEventBus.updateVoiceMeta(
@@ -591,6 +601,18 @@ fun C2App(
                 TtsPlaybackState.PAUSED -> geminiTtsEngine.resume()
                 else -> Unit
             }
+        }
+        C2ForegroundService.onToggleLiveMuteRequested = {
+            val nowMuted = liveClient.toggleMute()
+            liveMuted = nowMuted
+            caption = if (nowMuted) "Gemini Live mic muted." else "Gemini Live listening..."
+            nowMuted
+        }
+        C2ForegroundService.onEndLiveRequested = {
+            liveMuted = false
+            liveClient.stop()
+            syncBackgroundServices()
+            caption = "Gemini Live ended."
         }
         C2ForegroundService.onWakePhraseTriggered = { trailing ->
             if (voiceMode == VoiceMode.GEMINI_LIVE && trailing.isNullOrBlank()) {
@@ -606,6 +628,20 @@ fun C2App(
             }
         }
         syncBackgroundServices()
+    }
+
+    LaunchedEffect(isLiveSessionOpen) {
+        if (isLiveSessionOpen != prevLiveSessionOpen) {
+            prevLiveSessionOpen = isLiveSessionOpen
+            if (!isLiveSessionOpen) {
+                liveMuted = false
+            }
+            C2ForegroundService.syncLiveCallNotification(
+                context = context,
+                active = isLiveSessionOpen,
+                muted = liveMuted,
+            )
+        }
     }
 
     LaunchedEffect(pendingWakeCommand) {
@@ -653,6 +689,8 @@ fun C2App(
             geminiTtsEngine.release()
             voiceEngine.release()
             C2ForegroundService.onWakePhraseTriggered = null
+            C2ForegroundService.onToggleLiveMuteRequested = null
+            C2ForegroundService.onEndLiveRequested = null
             C2AgentEventBus.onTogglePauseFromOverlay = null
         }
     }
@@ -1078,6 +1116,29 @@ fun C2App(
                         colors = AssistChipDefaults.assistChipColors(containerColor = C2Colors.GlassSurface),
                         border = BorderStroke(1.dp, if (isLiveConnected) C2Colors.StatusSuccess else C2Colors.GlassBorder),
                     )
+                    if (isLiveSessionOpen) {
+                        AssistChip(
+                            onClick = {
+                                val nowMuted = liveClient.toggleMute()
+                                liveMuted = nowMuted
+                                caption = if (nowMuted) "Gemini Live mic muted." else "Gemini Live listening..."
+                                C2ForegroundService.syncLiveCallNotification(
+                                    context = context,
+                                    active = true,
+                                    muted = nowMuted,
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (liveMuted) "Unmute Mic" else "Mute Mic",
+                                    fontSize = 11.sp,
+                                    color = if (liveMuted) C2Colors.StatusWarning else C2Colors.AccentCyan,
+                                )
+                            },
+                            colors = AssistChipDefaults.assistChipColors(containerColor = C2Colors.GlassSurface),
+                            border = BorderStroke(1.dp, if (liveMuted) C2Colors.StatusWarning else C2Colors.GlassBorder),
+                        )
+                    }
                 }
 
                 // CONVERSATION MESSAGES (Scrollable, clean spacing, never covered by composer)

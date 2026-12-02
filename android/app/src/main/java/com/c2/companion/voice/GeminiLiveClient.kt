@@ -17,6 +17,7 @@ import com.c2.companion.accessibility.SecretPatterns
 import com.c2.companion.agent.C2AgentEventBus
 import com.c2.companion.agent.C2RuntimeStateManager
 import com.c2.companion.agent.LlmClient
+import com.c2.companion.logging.C2Logger
 import com.c2.companion.model.C2AssistantStatus
 import com.c2.companion.model.C2AvatarState
 import com.c2.companion.model.C2Defaults
@@ -372,6 +373,7 @@ class GeminiLiveClient(
 
         if (frame.setupComplete && setupReady.compareAndSet(false, true)) {
             reconnectAttempts.set(0)
+            C2Logger.i(TAG, "Gemini Live handshake complete ($activeModel).")
             beginAudioCaptureAndPlayback(ws, sessionId)
         }
 
@@ -510,10 +512,16 @@ class GeminiLiveClient(
                                 C2AgentEventBus.updateAudioLevel(rms)
                             }
                         }
-                        val chunk = if (read == buf.size) buf else buf.copyOf(read)
-                        val b64 = Base64.getEncoder().encodeToString(chunk)
-                        val sent = ws.send(LiveWireCodec.buildAudioFrameJson(b64))
-                        if (!sent) break
+                        if (muted.get()) {
+                            if (playbackQueue.isEmpty()) {
+                                C2AgentEventBus.updateAudioLevel(0f)
+                            }
+                        } else {
+                            val chunk = if (read == buf.size) buf else buf.copyOf(read)
+                            val b64 = Base64.getEncoder().encodeToString(chunk)
+                            val sent = ws.send(LiveWireCodec.buildAudioFrameJson(b64))
+                            if (!sent) break
+                        }
                     } else if (read < 0) {
                         break
                     }
@@ -554,6 +562,7 @@ class GeminiLiveClient(
     private fun startPlaybackWorker(sessionId: Int) {
         if (speakerThread?.isAlive == true) return
         ensurePlayerInitialized()
+        var loggedFirstAudio = false
         speakerThread = Thread {
             try {
                 while (running.get() && sessionIdCounter.get() == sessionId) {
@@ -563,6 +572,10 @@ class GeminiLiveClient(
                     runCatching {
                         if (tr.playState != AudioTrack.PLAYSTATE_PLAYING) {
                             tr.play()
+                        }
+                        if (!loggedFirstAudio) {
+                            loggedFirstAudio = true
+                            C2Logger.markWakeStartFirstAudio("GeminiLive")
                         }
                         C2AgentEventBus.updateAudioLevel(GeminiTtsEngine.computePcm16Rms(pcm, 0, pcm.size))
                         tr.write(pcm, 0, pcm.size)
@@ -620,8 +633,33 @@ class GeminiLiveClient(
         }
     }
 
+    private val muted = AtomicBoolean(false)
+
+    fun isMuted(): Boolean = muted.get()
+
+    fun setMuted(mute: Boolean) {
+        val prev = muted.getAndSet(mute)
+        if (prev == mute) return
+        if (mute && running.get() && setupReady.get()) {
+            runCatching { webSocket?.send(LiveWireCodec.buildAudioStreamEndJson()) }
+        }
+        C2Logger.i(TAG, if (mute) "Gemini Live microphone muted." else "Gemini Live microphone unmuted.")
+        C2AgentEventBus.publishStatus(
+            status = if (mute) C2AssistantStatus.PAUSED else C2AssistantStatus.LISTENING,
+            explanation = if (mute) "Live mic muted." else "Live mic listening...",
+            isListening = !mute,
+        )
+    }
+
+    fun toggleMute(): Boolean {
+        val next = !muted.get()
+        setMuted(next)
+        return next
+    }
+
     fun sendUserText(text: String) {
         if (!running.get() || !setupReady.get() || text.isBlank()) return
+        C2Logger.d(TAG, "Sending Live text turn (${text.length} chars)")
         webSocket?.send(LiveWireCodec.buildClientTextTurnJson(text))
     }
 
@@ -634,6 +672,7 @@ class GeminiLiveClient(
             }
         }
         if (running.get()) {
+            C2Logger.d(TAG, "Gemini Live playback interrupted (barge-in).")
             C2RuntimeStateManager.updateGeminiTts(com.c2.companion.model.GeminiTtsState.READY, "Ready")
             C2AgentEventBus.updateAudioLevel(0f)
             postState(C2AvatarState.IDLE)
@@ -642,6 +681,7 @@ class GeminiLiveClient(
 
     private fun failLiveSession(message: String) {
         val safeMsg = SecretPatterns.redact(message)
+        C2Logger.e(TAG, "Live session error: $safeMsg")
         stopInternal(
             finalLiveState = GeminiLiveState.ERROR,
             finalLiveDetail = safeMsg,
@@ -652,6 +692,7 @@ class GeminiLiveClient(
     }
 
     fun stop(reason: String = "Gemini Live session closed.") {
+        C2Logger.i(TAG, "Stopping Live session: $reason")
         stopInternal(
             finalLiveState = GeminiLiveState.DISCONNECTED,
             finalLiveDetail = reason,
@@ -668,6 +709,7 @@ class GeminiLiveClient(
     ) {
         val wasRunning = running.getAndSet(false)
         setupReady.set(false)
+        muted.set(false)
         sessionIdCounter.incrementAndGet()
         playbackQueue.clear()
 
@@ -744,6 +786,7 @@ class GeminiLiveClient(
     }
 
     companion object {
+        private const val TAG = "C2GeminiLive"
         private const val MAX_RECONNECTS = 3
         private const val GO_AWAY_CLOSE_REASON = "go_away_refresh"
 

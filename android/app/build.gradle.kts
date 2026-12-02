@@ -13,8 +13,8 @@ android {
         applicationId = "com.c2.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "5.1.0-c2-repair"
+        versionCode = 18
+        versionName = "5.2.0-c2-rox-voice-log"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -87,6 +87,10 @@ dependencies {
 
     // On-demand OCR fallback (only invoked when Accessibility Tree is insufficient)
     implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    // Offline low-power Wake Word engine ("Hey C2" / "Wake up C2"), adapted from Rox Assistant
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

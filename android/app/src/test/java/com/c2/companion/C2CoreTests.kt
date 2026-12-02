@@ -11,6 +11,7 @@ import com.c2.companion.agent.LlmClient
 import com.c2.companion.agent.ReplySanitizer
 import com.c2.companion.agent.TurnTaint
 import com.c2.companion.avatar.C2AvatarInteraction
+import com.c2.companion.logging.C2Logger
 import com.c2.companion.mcp.C2McpServer
 import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.memory.C2MemoryRepository
@@ -31,6 +32,7 @@ import com.c2.companion.tasks.C2TaskStore
 import com.c2.companion.voice.C2AudioCoordinator
 import com.c2.companion.voice.C2VoiceCommandEngine
 import com.c2.companion.voice.C2WakeWordEngine
+import com.c2.companion.voice.C2WakeWordModelManager
 import com.c2.companion.voice.GeminiTtsEngine
 import com.c2.companion.voice.LiveWireCodec
 import com.c2.companion.voice.MicOwner
@@ -571,5 +573,78 @@ class C2CoreTests {
             C2AudioCoordinator.unregisterTtsStopper(ttsStopper)
             C2AudioCoordinator.resetForTest()
         }
+    }
+
+    @Test
+    fun roxWakePipeline_pcm16Rms_voskJson_andRateLimiter() {
+        // 1. PCM16 short RMS calculation matches Rox 300.0 speech energy gate
+        val silent = ShortArray(1600) { 0 }
+        assertEquals(0.0, C2WakeWordEngine.computePcm16ShortRms(silent), 0.001)
+
+        val speech = ShortArray(1600) { 600 }
+        val rms = C2WakeWordEngine.computePcm16ShortRms(speech)
+        assertTrue(rms >= C2WakeWordEngine.ENERGY_RMS_THRESHOLD)
+
+        // 2. Vosk JSON text / partial parser + Wake phrase matching ("hey c two" -> matched)
+        assertEquals("hey c two", C2WakeWordEngine.extractVoskJsonText("""{"partial":"hey c two"}"""))
+        assertEquals("hey c two open youtube", C2WakeWordEngine.extractVoskJsonText("""{"text":"hey c two open youtube"}"""))
+        val match = C2WakeWordEngine.extractWakeCommand("hey c two open youtube")
+        assertTrue(match.matched)
+        assertEquals("open youtube", match.trailingCommand)
+        assertFalse(C2WakeWordEngine.matchesWakePhrase("hello world"))
+
+        // 3. Anti-loop WakeRateLimiter pauses 60s after >5 detections in 60s window
+        val limiter = C2WakeWordEngine.WakeRateLimiter(maxDetections = 5, windowMs = 60_000L, pauseMs = 60_000L)
+        assertEquals(0L, limiter.checkWaitRemainingMs(1_000L))
+        assertTrue(limiter.recordDetectionAndCheckAllowed(1_000L))
+        assertTrue(limiter.recordDetectionAndCheckAllowed(2_000L))
+        assertTrue(limiter.recordDetectionAndCheckAllowed(3_000L))
+        assertTrue(limiter.recordDetectionAndCheckAllowed(4_000L))
+        assertTrue(limiter.recordDetectionAndCheckAllowed(5_000L))
+        // 6th detection inside 60s window trips cooldown pause
+        assertFalse(limiter.recordDetectionAndCheckAllowed(6_000L))
+        assertTrue(limiter.checkWaitRemainingMs(7_000L) > 50_000L)
+        assertEquals(0L, limiter.checkWaitRemainingMs(70_000L))
+        assertTrue(limiter.recordDetectionAndCheckAllowed(70_000L))
+    }
+
+    @Test
+    fun voskModelFolderValidator_requiresAmAndConfOrGraph() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("c2_vosk_test").toFile()
+        try {
+            assertFalse(C2WakeWordModelManager.hasValidVoskModelFolders(tempRoot))
+
+            val am = java.io.File(tempRoot, "am").apply { mkdirs() }
+            java.io.File(am, "final.mdl").writeBytes(byteArrayOf(1, 2, 3))
+            // Only am/ without conf/ or graph/ is still invalid
+            assertFalse(C2WakeWordModelManager.hasValidVoskModelFolders(tempRoot))
+
+            val conf = java.io.File(tempRoot, "conf").apply { mkdirs() }
+            java.io.File(conf, "model.conf").writeText("sample")
+            assertTrue(C2WakeWordModelManager.hasValidVoskModelFolders(tempRoot))
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun c2Logger_ringBufferRedactionAndWakeStartLatency() {
+        C2Logger.clear()
+        // Redacts Gemini keys & respects 250-entry bounded cap
+        for (i in 1..265) {
+            C2Logger.d("TestTag", "event-$i key=AIzaSyDummyKey1234567890123456")
+        }
+        val entries = C2Logger.entries.value
+        assertEquals(250, entries.size)
+        assertFalse(entries.any { it.message.contains("AIzaSyDummyKey") })
+        assertTrue(entries.first().message.startsWith("event-16"))
+
+        // [WakeStart] ms=... telemetry works end-to-end
+        C2Logger.markWakeTriggered("Hey C2")
+        val latency = C2Logger.markWakeStartFirstAudio("GeminiLive")
+        assertNotNull(latency)
+        assertTrue(C2Logger.exportPlainText().contains("[WakeStart] ms="))
+        C2Logger.clear()
+        assertEquals(0, C2Logger.entries.value.size)
     }
 }

@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import com.c2.companion.agent.C2RuntimeStateManager
+import com.c2.companion.logging.C2Logger
 import com.c2.companion.model.MicOwnershipState
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -127,6 +128,7 @@ object C2AudioCoordinator {
             }
 
             micOwner = owner
+            C2Logger.d("C2AudioCoord", "Acquired mic ownership: $owner")
             if (context != null && owner != MicOwner.WAKE_WORD) {
                 requestFocus(context, exclusive = (owner == MicOwner.GEMINI_LIVE))
             }
@@ -140,6 +142,7 @@ object C2AudioCoordinator {
         synchronized(lock) {
             if (micOwner != owner) return
             micOwner = MicOwner.NONE
+            C2Logger.d("C2AudioCoord", "Released mic ownership: $owner")
             C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
             if (owner != MicOwner.WAKE_WORD) {
                 if (context != null && playbackOwner == PlaybackOwner.NONE) {

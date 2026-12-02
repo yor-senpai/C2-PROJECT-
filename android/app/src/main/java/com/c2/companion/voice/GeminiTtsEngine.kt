@@ -14,6 +14,7 @@ import com.c2.companion.agent.C2AgentEventBus
 import com.c2.companion.agent.C2RuntimeStateManager
 import com.c2.companion.agent.LlmClient
 import com.c2.companion.agent.LlmHttpException
+import com.c2.companion.logging.C2Logger
 import com.c2.companion.model.C2AssistantStatus
 import com.c2.companion.model.C2Defaults
 import com.c2.companion.model.GeminiTtsState
@@ -158,6 +159,7 @@ class GeminiTtsEngine(
         val targetModel = ttsModel.trim().ifEmpty { C2Defaults.DEFAULT_TTS_MODEL }
         val targetVoice = voiceName.trim().ifEmpty { C2Defaults.DEFAULT_LIVE_VOICE }
         val styledPrompt = buildTtsInstructionPrompt(cleanText, languageCode)
+        C2Logger.i("C2GeminiTts", "Synthesizing TTS (model=$targetModel, voice=$targetVoice, lang=$languageCode, chars=${cleanText.length})")
 
         val thread = Thread {
             try {
@@ -425,6 +427,7 @@ class GeminiTtsEngine(
             audioTrack = track
             runCatching { track.play() }
         }
+        C2Logger.markWakeStartFirstAudio("GeminiTTS")
 
         emitState(TtsPlaybackState.PLAYING)
         C2RuntimeStateManager.updateGeminiTts(GeminiTtsState.SPEAKING, "Speaking ($voiceName)")

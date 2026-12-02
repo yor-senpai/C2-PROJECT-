@@ -17,10 +17,21 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
 import com.c2.companion.agent.C2RuntimeStateManager
+import com.c2.companion.logging.C2Logger
 import com.c2.companion.model.MicOwnershipState
 import com.c2.companion.model.WakeWordState
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.vosk.LibVosk
+import org.vosk.LogLevel
+import org.vosk.Model
+import org.vosk.Recognizer
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.sqrt
 
@@ -41,23 +52,28 @@ class WakeWordStateMachine {
         C2RuntimeStateManager.updateWakeWord(next, detail)
     }
 
-    fun onStartRequested(hasMicPermission: Boolean, recognizerAvailable: Boolean): WakeWordState {
+    fun onStartRequested(
+        hasMicPermission: Boolean,
+        recognizerAvailable: Boolean,
+        voskModelReady: Boolean = false,
+    ): WakeWordState {
         if (!hasMicPermission) {
             transitionTo(WakeWordState.PERMISSION_REQUIRED, "Microphone permission required.")
             C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.PERMISSION_REQUIRED)
             return WakeWordState.PERMISSION_REQUIRED
         }
-        if (!recognizerAvailable) {
-            transitionTo(WakeWordState.ERROR, "Android SpeechRecognizer unavailable on this device.")
+        if (!recognizerAvailable && !voskModelReady) {
+            transitionTo(WakeWordState.ERROR, "Neither Vosk offline model nor Android SpeechRecognizer is available.")
             return WakeWordState.ERROR
         }
-        transitionTo(WakeWordState.INITIALISING, "Starting local wake word detector...")
+        val modeLabel = if (voskModelReady) "Starting offline Vosk wake detector..." else "Starting local wake word detector..."
+        transitionTo(WakeWordState.INITIALISING, modeLabel)
         return WakeWordState.INITIALISING
     }
 
-    fun onDetectorListeningStarted() {
+    fun onDetectorListeningStarted(detail: String = "Listening for 'Hey C2' / 'Wake up C2'") {
         if (_state.get() == WakeWordState.INITIALISING || _state.get() == WakeWordState.PAUSED) {
-            transitionTo(WakeWordState.ACTIVE, "Listening for 'Hey C2' / 'Wake up C2'")
+            transitionTo(WakeWordState.ACTIVE, detail)
         }
     }
 
@@ -105,6 +121,8 @@ class C2WakeWordEngine(
     private val suppressed = AtomicBoolean(false)
     private val cycleSeq = AtomicInteger(0)
     private val stateMachine = WakeWordStateMachine()
+    private val rateLimiter = WakeRateLimiter()
+    private val lastCooldownUntilMs = AtomicLong(0L)
 
     @Volatile
     private var vadThread: Thread? = null
@@ -115,6 +133,12 @@ class C2WakeWordEngine(
     @Volatile
     private var recognizer: SpeechRecognizer? = null
 
+    @Volatile
+    private var voskModel: Model? = null
+
+    @Volatile
+    private var voskRecognizer: Recognizer? = null
+
     fun currentState(): WakeWordState = stateMachine.state()
 
     fun isRunning(): Boolean = enabled.get() && !suppressed.get() && stateMachine.state() == WakeWordState.ACTIVE
@@ -122,6 +146,7 @@ class C2WakeWordEngine(
     override fun onYieldMicrophoneFor(newOwner: MicOwner) {
         if (!enabled.get()) return
         suppressed.set(true)
+        C2Logger.d(TAG, "Yielding wake microphone to $newOwner")
         stopCaptureHardwareOnly()
         stateMachine.onSuppressed("Paused while mic in use (${newOwner.name.lowercase().replace('_', ' ')})")
         onActiveChanged(false)
@@ -132,17 +157,19 @@ class C2WakeWordEngine(
         suppressed.set(false)
         mainHandler.postDelayed({
             if (enabled.get() && !suppressed.get()) {
-                beginStage1Vad()
+                beginWakeLoop()
             }
-        }, 350L)
+        }, RESUME_SETTLE_MS)
     }
 
     fun start() {
         val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         val recAvail = SpeechRecognizer.isRecognitionAvailable(context)
-        val initial = stateMachine.onStartRequested(hasMic, recAvail)
+        val voskReady = C2WakeWordModelManager.isModelReady(context)
+        val initial = stateMachine.onStartRequested(hasMic, recAvail, voskReady)
         if (initial != WakeWordState.INITIALISING) {
+            C2Logger.w(TAG, "WakeWord start rejected: $initial (${stateMachine.detail()})")
             enabled.set(false)
             onActiveChanged(false)
             return
@@ -160,7 +187,7 @@ class C2WakeWordEngine(
             onActiveChanged(false)
             return
         }
-        beginStage1Vad()
+        beginWakeLoop()
     }
 
     fun stop() {
@@ -172,7 +199,15 @@ class C2WakeWordEngine(
         stopCaptureHardwareOnly()
         C2AudioCoordinator.releaseMic(MicOwner.WAKE_WORD, context)
         stateMachine.onDisableRequested()
+        C2Logger.i(TAG, "Wake word engine stopped.")
         onActiveChanged(false)
+    }
+
+    private fun closeVoskLocked() {
+        runCatching { voskRecognizer?.close() }
+        voskRecognizer = null
+        runCatching { voskModel?.close() }
+        voskModel = null
     }
 
     private fun stopCaptureHardwareOnly() {
@@ -183,6 +218,7 @@ class C2WakeWordEngine(
         runCatching { rec?.release() }
         runCatching { vadThread?.interrupt() }
         vadThread = null
+        closeVoskLocked()
 
         mainHandler.post {
             runCatching {
@@ -193,6 +229,155 @@ class C2WakeWordEngine(
             recognizer = null
         }
         C2AudioCoordinator.releaseMic(MicOwner.WAKE_WORD, context)
+    }
+
+    private fun beginWakeLoop() {
+        val modelDir = C2WakeWordModelManager.resolveModelDir(context)
+        if (modelDir != null) {
+            beginVoskOfflineLoop(modelDir)
+        } else {
+            beginStage1Vad()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun beginVoskOfflineLoop(modelDir: File) {
+        if (!enabled.get() || suppressed.get()) return
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            enabled.set(false)
+            stateMachine.onError("Microphone permission denied.", permissionMissing = true)
+            onActiveChanged(false)
+            return
+        }
+
+        if (!C2AudioCoordinator.acquireMic(MicOwner.WAKE_WORD, context)) {
+            stateMachine.onSuppressed("Waiting for active audio session to finish")
+            onActiveChanged(false)
+            return
+        }
+
+        stopCaptureHardwareOnlyInternalKeepCoord()
+        stateMachine.transitionTo(WakeWordState.INITIALISING, "Loading offline Vosk model (${modelDir.name})...")
+
+        val myCycle = cycleSeq.incrementAndGet()
+        val worker = Thread {
+            try {
+                runCatching { LibVosk.setLogLevel(LogLevel.WARNINGS) }
+                val model = Model(modelDir.absolutePath)
+                if (!enabled.get() || suppressed.get() || cycleSeq.get() != myCycle) {
+                    runCatching { model.close() }
+                    return@Thread
+                }
+                val rec = Recognizer(model, SAMPLE_RATE.toFloat(), WAKE_GRAMMAR_JSON)
+                voskModel = model
+                voskRecognizer = rec
+
+                val minBufBytes = AudioRecord.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                ).coerceAtLeast(CHUNK_SAMPLES * 4)
+
+                val audioRec = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBufBytes,
+                )
+                if (audioRec.state != AudioRecord.STATE_INITIALIZED) {
+                    runCatching { audioRec.release() }
+                    throw IllegalStateException("AudioRecord init failed (${audioRec.state})")
+                }
+                audioRec.startRecording()
+                if (audioRec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    runCatching { audioRec.release() }
+                    throw IllegalStateException("Android restricted background microphone access.")
+                }
+
+                vadRecorder = audioRec
+                stateMachine.onDetectorListeningStarted("Offline Vosk active (${modelDir.name})")
+                C2Logger.i(TAG, "Offline Vosk wake loop started (${modelDir.name}, threshold=$ENERGY_RMS_THRESHOLD)")
+                mainHandler.post { onActiveChanged(true) }
+
+                val chunk = ShortArray(CHUNK_SAMPLES)
+                var lastSpeechMs = 0L
+                var recognizerHasAudio = false
+
+                while (enabled.get() && !suppressed.get() && cycleSeq.get() == myCycle) {
+                    val readSamples = audioRec.read(chunk, 0, chunk.size)
+                    if (readSamples <= 0) {
+                        if (readSamples < 0) break
+                        continue
+                    }
+
+                    val now = System.currentTimeMillis()
+                    if (now < lastCooldownUntilMs.get()) {
+                        Thread.sleep(50L)
+                        continue
+                    }
+                    val rateStatus = rateLimiter.checkWaitRemainingMs(now)
+                    if (rateStatus > 0L) {
+                        stateMachine.onSuppressed("Rate-limited wake loop (${rateStatus / 1000L}s cooldown)")
+                        Thread.sleep(250L)
+                        continue
+                    }
+
+                    val rms = computePcm16ShortRms(chunk, readSamples)
+                    if (rms >= ENERGY_RMS_THRESHOLD) {
+                        lastSpeechMs = now
+                    }
+                    val inTailWindow = (now - lastSpeechMs) <= SPEECH_TAIL_WINDOW_MS
+
+                    if (inTailWindow) {
+                        recognizerHasAudio = true
+                        val accepted = rec.acceptWaveForm(chunk, readSamples)
+                        val jsonStr = if (accepted) rec.result else rec.partialResult
+                        val transcript = extractVoskJsonText(jsonStr)
+                        if (transcript.isNotEmpty()) {
+                            val match = extractWakeCommand(transcript)
+                            if (match.matched) {
+                                lastCooldownUntilMs.set(now + COOLDOWN_MS)
+                                val permitted = rateLimiter.recordDetectionAndCheckAllowed(now)
+                                runCatching { rec.reset() }
+                                recognizerHasAudio = false
+                                C2Logger.i(TAG, "Vosk wake hit: '$transcript' (allowed=$permitted)")
+                                if (permitted) {
+                                    mainHandler.post { handleWakeHit(match.trailingCommand) }
+                                    return@Thread
+                                } else {
+                                    C2Logger.w(TAG, "Wake rate limit reached (>=$MAX_DETECTIONS_PER_WINDOW hits/${RATE_WINDOW_MS / 1000}s); pausing ${RATE_PAUSE_MS / 1000}s")
+                                }
+                            }
+                        }
+                    } else if (recognizerHasAudio && (now - lastSpeechMs) >= SILENCE_RESET_MS) {
+                        runCatching { rec.reset() }
+                        recognizerHasAudio = false
+                    }
+                }
+            } catch (t: Throwable) {
+                if (enabled.get() && !suppressed.get() && cycleSeq.get() == myCycle) {
+                    C2Logger.w(TAG, "Vosk wake loop failed (${t.message}); falling back to Stage-2 SpeechRecognizer")
+                    if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                        mainHandler.post { beginStage1Vad() }
+                    } else {
+                        stateMachine.onError("Offline wake failed: ${t.message ?: "error"}")
+                        mainHandler.post { onActiveChanged(false) }
+                    }
+                }
+            } finally {
+                val rec = vadRecorder
+                if (rec != null) {
+                    vadRecorder = null
+                    runCatching { rec.stop() }
+                    runCatching { rec.release() }
+                }
+                closeVoskLocked()
+            }
+        }
+        worker.name = "C2-VoskWake-$myCycle"
+        vadThread = worker
+        worker.start()
     }
 
     @SuppressLint("MissingPermission")
@@ -312,6 +497,7 @@ class C2WakeWordEngine(
         runCatching { rec?.release() }
         runCatching { vadThread?.interrupt() }
         vadThread = null
+        closeVoskLocked()
         mainHandler.post {
             runCatching {
                 recognizer?.stopListening()
@@ -409,6 +595,7 @@ class C2WakeWordEngine(
     private fun handleWakeHit(trailing: String?) {
         cycleSeq.incrementAndGet()
         suppressed.set(true)
+        C2Logger.markWakeTriggered(trailing ?: "Hey C2")
         stopCaptureHardwareOnly()
         stateMachine.onPhraseTriggered(trailing ?: "Hey C2")
         onActiveChanged(false)
@@ -420,13 +607,82 @@ class C2WakeWordEngine(
         val trailingCommand: String? = null,
     )
 
+    class WakeRateLimiter(
+        private val maxDetections: Int = MAX_DETECTIONS_PER_WINDOW,
+        private val windowMs: Long = RATE_WINDOW_MS,
+        private val pauseMs: Long = RATE_PAUSE_MS,
+    ) {
+        private val timestamps = ArrayDeque<Long>()
+        private var pausedUntilMs: Long = 0L
+
+        @Synchronized
+        fun checkWaitRemainingMs(nowMs: Long): Long {
+            val rem = pausedUntilMs - nowMs
+            return if (rem > 0L) rem else 0L
+        }
+
+        @Synchronized
+        fun recordDetectionAndCheckAllowed(nowMs: Long): Boolean {
+            if (nowMs < pausedUntilMs) return false
+            while (timestamps.isNotEmpty() && nowMs - timestamps.first() > windowMs) {
+                timestamps.removeFirst()
+            }
+            timestamps.addLast(nowMs)
+            if (timestamps.size > maxDetections) {
+                pausedUntilMs = nowMs + pauseMs
+                timestamps.clear()
+                return false
+            }
+            return true
+        }
+    }
+
     companion object {
+        private const val TAG = "C2WakeWord"
+        const val SAMPLE_RATE = 16000
+        const val CHUNK_SAMPLES = 1600 // 100ms mono PCM16 (matches Rox WakeWordService)
+        const val ENERGY_RMS_THRESHOLD = 300.0
+        const val SPEECH_TAIL_WINDOW_MS = 800L
+        const val SILENCE_RESET_MS = 1500L
+        const val COOLDOWN_MS = 3000L
+        const val RESUME_SETTLE_MS = 350L
+        const val MAX_DETECTIONS_PER_WINDOW = 5
+        const val RATE_WINDOW_MS = 60_000L
+        const val RATE_PAUSE_MS = 60_000L
+
+        const val WAKE_GRAMMAR_JSON =
+            "[\"hey c two\",\"hey see two\",\"hey see to\",\"hey c to\"," +
+                "\"wake up c two\",\"wake up see two\",\"wake up see to\"," +
+                "\"okay c two\",\"okay see two\",\"ok c two\",\"hey c2\",\"[unk]\"]"
+
+        private val voskJson = Json { ignoreUnknownKeys = true }
+
         private val WAKE_PATTERNS = listOf(
-            Regex("""\bhey\s+(?:c\s*2|c2|see\s*to|see\s*two|sea\s*to|c\s*too|seeto|situ)\b""", RegexOption.IGNORE_CASE),
-            Regex("""\bwake\s+up\s+(?:c\s*2|c2|see\s*to|see\s*two|sea\s*to|c\s*too|seeto|situ)\b""", RegexOption.IGNORE_CASE),
-            Regex("""\bokay\s+(?:c\s*2|c2|see\s*to)\b""", RegexOption.IGNORE_CASE),
-            Regex("""\bok\s+(?:c\s*2|c2|see\s*to)\b""", RegexOption.IGNORE_CASE),
+            Regex("""\bhey\s+(?:c\s*2|c2|c\s*two|c\s*to|see\s*to|see\s*two|sea\s*to|c\s*too|seeto|situ)\b""", RegexOption.IGNORE_CASE),
+            Regex("""\bwake\s+up\s+(?:c\s*2|c2|c\s*two|c\s*to|see\s*to|see\s*two|sea\s*to|c\s*too|seeto|situ)\b""", RegexOption.IGNORE_CASE),
+            Regex("""\bokay\s+(?:c\s*2|c2|c\s*two|see\s*to|see\s*two)\b""", RegexOption.IGNORE_CASE),
+            Regex("""\bok\s+(?:c\s*2|c2|c\s*two|see\s*to|see\s*two)\b""", RegexOption.IGNORE_CASE),
         )
+
+        fun computePcm16ShortRms(samples: ShortArray, length: Int = samples.size): Double {
+            if (length <= 0) return 0.0
+            val count = length.coerceAtMost(samples.size)
+            var sumSq = 0.0
+            for (i in 0 until count) {
+                val s = samples[i].toDouble()
+                sumSq += s * s
+            }
+            return sqrt(sumSq / count)
+        }
+
+        fun extractVoskJsonText(jsonStr: String): String {
+            if (jsonStr.isBlank()) return ""
+            return runCatching {
+                val obj = voskJson.parseToJsonElement(jsonStr).jsonObject
+                val text = obj["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (text.isNotEmpty()) text else obj["partial"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            }.getOrDefault("")
+        }
 
         fun computeNormalizedRms(pcm16: ByteArray, lengthBytes: Int): Float {
             if (lengthBytes < 2) return 0f

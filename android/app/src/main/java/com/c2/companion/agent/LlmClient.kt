@@ -1,6 +1,7 @@
 package com.c2.companion.agent
 
 import com.c2.companion.accessibility.SecretPatterns
+import com.c2.companion.logging.C2Logger
 import com.c2.companion.model.C2Defaults
 import com.c2.companion.network.C2Network
 import kotlinx.coroutines.CancellationException
@@ -271,6 +272,7 @@ class LlmClient(
                             inlineImageBase64 = inlineImageBase64,
                         )
                         val elapsed = System.currentTimeMillis() - started
+                        C2Logger.d("C2Llm", "Turn completed via $candidateModel (${elapsed}ms)")
 
                         val routeNotice = if (!isPrimaryCandidate) {
                             val reason = fallbackReason ?: "Unavailable"
@@ -308,6 +310,7 @@ class LlmClient(
                     } catch (e: LlmHttpException) {
                         lastError = e
                         val info = e.classification
+                        C2Logger.w("C2Llm", "Gemini HTTP ${info.statusCode} on $candidateModel: ${info.categoryLabel}")
                         _diagnosticState.value = ApiDiagnosticSnapshot(
                             connected = false,
                             statusLabel = info.categoryLabel,

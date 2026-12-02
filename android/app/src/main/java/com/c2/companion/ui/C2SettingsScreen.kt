@@ -44,6 +44,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -65,7 +67,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.verticalScroll
+import com.c2.companion.logging.C2LogLevel
+import com.c2.companion.logging.C2Logger
+import com.c2.companion.voice.C2WakeWordModelManager
+import com.c2.companion.voice.WakeWordDownloadPhase
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -189,6 +197,15 @@ fun C2SettingsScreen(
         onSaved()
     }
 
+    val voskStatus by C2WakeWordModelManager.status.collectAsState()
+    val logEntries by C2Logger.entries.collectAsState()
+    var logFilter by remember { mutableStateOf("ALL") }
+    var logActionNote by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        C2WakeWordModelManager.refreshStatus(context)
+    }
+
     val sectionTitles = listOf(
         "1. API & Models",
         "2. Voice Studio",
@@ -198,6 +215,7 @@ fun C2SettingsScreen(
         "6. Background",
         "7. Memory",
         "8. Performance",
+        "9. Logs",
     )
 
     // Solid dark purple full-screen container (no avatar behind Settings!)
@@ -266,7 +284,7 @@ fun C2SettingsScreen(
                 sectionTitles.forEachIndexed { idx, label ->
                     FilterChip(
                         selected = false,
-                        onClick = { scope.launch { listState.animateScrollToItem(idx) } },
+                        onClick = { scope.launch { listState.animateScrollToItem(idx + 1) } },
                         label = { Text(label, fontSize = 11.sp, color = C2Colors.TextPrimary) },
                         colors = FilterChipDefaults.filterChipColors(
                             containerColor = Color(0xFF231342),
@@ -682,6 +700,57 @@ fun C2SettingsScreen(
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                         )
+
+                        HorizontalDivider(color = C2Colors.GlassBorder)
+
+                        Text(
+                            text = if (voskStatus.modelReady) {
+                                "Offline Vosk Wake Engine: READY (en-in / en-us compact grammar)"
+                            } else {
+                                "Offline Vosk Wake Engine: Not Installed (Using Android SpeechRecognizer)"
+                            },
+                            color = if (voskStatus.modelReady) C2Colors.StatusSuccess else C2Colors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (voskStatus.detail.isNotBlank()) {
+                            Text(
+                                text = voskStatus.detail,
+                                color = C2Colors.TextMuted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        if (voskStatus.phase == WakeWordDownloadPhase.DOWNLOADING ||
+                            voskStatus.phase == WakeWordDownloadPhase.EXTRACTING
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { (voskStatus.progressPercent / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = C2Colors.AccentViolet,
+                            )
+                        } else if (!voskStatus.modelReady) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val res = C2WakeWordModelManager.downloadAndInstallModel(context)
+                                        if (res.isSuccess && wakeWordEnabled) {
+                                            onSaved()
+                                        }
+                                    }
+                                },
+                            ) {
+                                Text("Download Offline Vosk Model (~40 MB)", fontSize = 12.sp)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    C2WakeWordModelManager.deleteModel(context)
+                                    onSaved()
+                                },
+                            ) {
+                                Text("Delete Offline Vosk Model", fontSize = 12.sp)
+                            }
+                        }
                     }
                 }
 
@@ -836,6 +905,128 @@ fun C2SettingsScreen(
                             checked = touchBounds,
                             onCheckedChange = { touchBounds = it },
                         )
+                    }
+                }
+
+                // SECTION 9: SYSTEM LOGS & DIAGNOSTICS (Rox-style bounded diagnostic ring buffer)
+                item {
+                    val lastWakeStart = remember(logEntries) {
+                        logEntries.lastOrNull { it.message.contains("[WakeStart]") }?.message
+                    }
+                    val filteredLogs = remember(logEntries, logFilter) {
+                        val base = when (logFilter) {
+                            "WARN+" -> logEntries.filter { it.level == C2LogLevel.WARN || it.level == C2LogLevel.ERROR }
+                            "WAKE" -> logEntries.filter {
+                                it.tag.contains("Wake", ignoreCase = true) ||
+                                    it.message.contains("Wake", ignoreCase = true) ||
+                                    it.message.contains("[WakeStart]")
+                            }
+                            "VOICE" -> logEntries.filter {
+                                it.tag.contains("Live", ignoreCase = true) ||
+                                    it.tag.contains("Tts", ignoreCase = true) ||
+                                    it.tag.contains("Audio", ignoreCase = true)
+                            }
+                            else -> logEntries
+                        }
+                        base.takeLast(80).asReversed()
+                    }
+                    SettingsSectionCard(
+                        title = "9. System Logs & Diagnostics",
+                        subtitle = "${logEntries.size}/250 buffered events (secrets & API keys redacted)",
+                    ) {
+                        if (lastWakeStart != null) {
+                            Text(
+                                text = "Latest Latency Trace: $lastWakeStart",
+                                color = C2Colors.AccentCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("ALL", "WARN+", "WAKE", "VOICE").forEach { filterKey ->
+                                FilterChip(
+                                    selected = logFilter == filterKey,
+                                    onClick = { logFilter = filterKey },
+                                    label = { Text(filterKey, fontSize = 11.sp) },
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF0A0514),
+                            border = BorderStroke(1.dp, C2Colors.GlassBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp),
+                        ) {
+                            val scrollState = rememberScrollState()
+                            Column(
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .verticalScroll(scrollState),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (filteredLogs.isEmpty()) {
+                                    Text(
+                                        text = "No log entries yet matching '$logFilter'. Start Wake Word, Gemini Live, or TTS to observe live events.",
+                                        color = C2Colors.TextMuted,
+                                        fontSize = 11.sp,
+                                    )
+                                } else {
+                                    filteredLogs.forEach { entry ->
+                                        val entryColor = when (entry.level) {
+                                            C2LogLevel.ERROR -> C2Colors.StatusError
+                                            C2LogLevel.WARN -> C2Colors.StatusWarning
+                                            C2LogLevel.INFO -> C2Colors.AccentCyan
+                                            C2LogLevel.DEBUG -> C2Colors.TextMuted
+                                        }
+                                        Text(
+                                            text = entry.formatLine(),
+                                            color = entryColor,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            lineHeight = 14.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("C2 Logs", C2Logger.exportPlainText()))
+                                    logActionNote = "Copied ${logEntries.size} redacted log lines to clipboard."
+                                },
+                            ) {
+                                Text("Copy Logs", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, "C2 Companion Diagnostics Log")
+                                        putExtra(Intent.EXTRA_TEXT, C2Logger.exportPlainText())
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(sendIntent, "Export C2 Logs"))
+                                    }
+                                },
+                            ) {
+                                Text("Share", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    C2Logger.clear()
+                                    logActionNote = "Log buffer cleared."
+                                },
+                            ) {
+                                Text("Clear", fontSize = 12.sp)
+                            }
+                        }
+                        logActionNote?.let { note ->
+                            Text(note, color = C2Colors.StatusSuccess, fontSize = 11.sp)
+                        }
                     }
                 }
 
