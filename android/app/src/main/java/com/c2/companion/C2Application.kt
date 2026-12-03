@@ -5,7 +5,6 @@ import android.content.ComponentCallbacks2
 import com.c2.companion.memory.C2EncryptedStore
 import com.c2.companion.network.C2Network
 import com.c2.companion.tasks.C2TaskStore
-import com.c2.companion.ui.C2AvatarBitmapCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,7 +29,6 @@ class C2Application : Application() {
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         ) {
-            C2AvatarBitmapCache.clear()
             C2Network.evictIdleConnections()
         }
     }
