@@ -73,6 +73,12 @@ import androidx.compose.foundation.verticalScroll
 import com.c2.companion.logging.C2LogLevel
 import com.c2.companion.logging.C2Logger
 import com.c2.companion.voice.C2WakeWordModelManager
+import com.c2.companion.voice.LiveAudioInputStatus
+import com.c2.companion.voice.LiveAudioOutputStatus
+import com.c2.companion.voice.LiveDiagnosticTracker
+import com.c2.companion.voice.LiveMicStatus
+import com.c2.companion.voice.LiveSessionStatus
+import com.c2.companion.voice.LiveWebSocketStatus
 import com.c2.companion.voice.WakeWordDownloadPhase
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -199,6 +205,7 @@ fun C2SettingsScreen(
 
     val voskStatus by C2WakeWordModelManager.status.collectAsState()
     val logEntries by C2Logger.entries.collectAsState()
+    val liveDiag by LiveDiagnosticTracker.snapshot.collectAsState()
     var logFilter by remember { mutableStateOf("ALL") }
     var logActionNote by remember { mutableStateOf<String?>(null) }
 
@@ -931,9 +938,136 @@ fun C2SettingsScreen(
                         base.takeLast(80).asReversed()
                     }
                     SettingsSectionCard(
-                        title = "9. System Logs & Diagnostics",
-                        subtitle = "${logEntries.size}/250 buffered events (secrets & API keys redacted)",
+                        title = "9. Live Audio Diagnostics & System Logs",
+                        subtitle = "Live pipeline telemetry + ${logEntries.size}/250 buffered events (API keys redacted)",
                     ) {
+                        // Live Audio Diagnostic Sub-Panel (Req 6 & Req 7)
+                        Text(
+                            text = "Gemini Live Audio Pipeline Monitor (${liveDiag.activeModel.ifBlank { liveModel }})",
+                            color = C2Colors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LiveDiagBadge(
+                                label = "Microphone",
+                                value = liveDiag.micStatus.label,
+                                color = when (liveDiag.micStatus) {
+                                    LiveMicStatus.CAPTURING -> C2Colors.StatusSuccess
+                                    LiveMicStatus.MUTED -> C2Colors.StatusWarning
+                                    LiveMicStatus.ERROR -> C2Colors.StatusError
+                                    LiveMicStatus.READY -> C2Colors.TextMuted
+                                },
+                            )
+                            LiveDiagBadge(
+                                label = "WebSocket",
+                                value = liveDiag.wsStatus.label,
+                                color = when (liveDiag.wsStatus) {
+                                    LiveWebSocketStatus.CONNECTED -> C2Colors.StatusSuccess
+                                    LiveWebSocketStatus.CONNECTING -> C2Colors.StatusWarning
+                                    LiveWebSocketStatus.DISCONNECTED -> C2Colors.TextMuted
+                                },
+                            )
+                            LiveDiagBadge(
+                                label = "Gemini Session",
+                                value = liveDiag.sessionStatus.label,
+                                color = when (liveDiag.sessionStatus) {
+                                    LiveSessionStatus.READY -> C2Colors.StatusSuccess
+                                    LiveSessionStatus.INITIALIZING -> C2Colors.StatusWarning
+                                    LiveSessionStatus.ERROR -> C2Colors.StatusError
+                                    LiveSessionStatus.IDLE -> C2Colors.TextMuted
+                                },
+                            )
+                            LiveDiagBadge(
+                                label = "Audio Input",
+                                value = liveDiag.audioInputStatus.label,
+                                color = when (liveDiag.audioInputStatus) {
+                                    LiveAudioInputStatus.SENDING -> C2Colors.StatusSuccess
+                                    LiveAudioInputStatus.NO_DATA -> C2Colors.StatusWarning
+                                    LiveAudioInputStatus.IDLE -> C2Colors.TextMuted
+                                },
+                            )
+                            LiveDiagBadge(
+                                label = "Audio Output",
+                                value = liveDiag.audioOutputStatus.label,
+                                color = when (liveDiag.audioOutputStatus) {
+                                    LiveAudioOutputStatus.PLAYING -> C2Colors.StatusSuccess
+                                    LiveAudioOutputStatus.RECEIVING -> C2Colors.AccentViolet
+                                    LiveAudioOutputStatus.NO_RESPONSE -> C2Colors.StatusWarning
+                                    LiveAudioOutputStatus.IDLE -> C2Colors.TextMuted
+                                },
+                            )
+                        }
+                        Text(
+                            text = "Frames Captured: ${liveDiag.framesCaptured} (Non-zero: ${liveDiag.nonZeroFrames}) · " +
+                                "Sent: ${liveDiag.framesSent} · Output Audio: ${liveDiag.outputAudioChunks} chunks (${liveDiag.outputAudioBytes} B)" +
+                                (liveDiag.lastCloseCode?.let { " · WS Close: $it" } ?: ""),
+                            color = C2Colors.TextMuted,
+                            fontSize = 11.sp,
+                        )
+                        liveDiag.lastErrorDetail?.let { err ->
+                            Text(
+                                text = "Last Error: $err",
+                                color = C2Colors.StatusError,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF0A0514),
+                            border = BorderStroke(1.dp, C2Colors.GlassBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                if (liveDiag.events.isEmpty()) {
+                                    Text(
+                                        text = "No Live session events recorded yet. Start Gemini Live mode to inspect handshake, mic PCM capture, server response, and playback milestones.",
+                                        color = C2Colors.TextMuted,
+                                        fontSize = 11.sp,
+                                    )
+                                } else {
+                                    liveDiag.events.asReversed().forEach { ev ->
+                                        Text(
+                                            text = ev.formatLine(),
+                                            color = if (ev.isError) C2Colors.StatusError else C2Colors.StatusSuccess,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            lineHeight = 14.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("C2 Live Diagnostics", LiveDiagnosticTracker.exportDiagnosticsText()))
+                                    logActionNote = "Copied Live Audio Diagnostics (${liveDiag.events.size} events) to clipboard."
+                                },
+                            ) {
+                                Text("Copy Diagnostics", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    LiveDiagnosticTracker.clear()
+                                    logActionNote = "Live diagnostics cleared."
+                                },
+                            ) {
+                                Text("Reset Diag", fontSize = 12.sp)
+                            }
+                        }
+
+                        HorizontalDivider(color = C2Colors.GlassBorder)
+
                         if (lastWakeStart != null) {
                             Text(
                                 text = "Latest Latency Trace: $lastWakeStart",
@@ -1101,6 +1235,24 @@ private fun PermissionStateRow(
         }
         OutlinedButton(onClick = onAction) {
             Text(if (granted) "Settings" else "Enable", fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun LiveDiagBadge(
+    label: String,
+    value: String,
+    color: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = color.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.55f)),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Text(label, color = C2Colors.TextMuted, fontSize = 9.sp)
+            Text(value, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

@@ -120,6 +120,12 @@ import com.c2.companion.ui.theme.C2Colors
 import com.c2.companion.voice.C2AudioCoordinator
 import com.c2.companion.voice.C2VoiceCommandEngine
 import com.c2.companion.voice.C2WakeWordModelManager
+import com.c2.companion.voice.LiveAudioInputStatus
+import com.c2.companion.voice.LiveAudioOutputStatus
+import com.c2.companion.voice.LiveDiagnosticTracker
+import com.c2.companion.voice.LiveMicStatus
+import com.c2.companion.voice.LiveSessionStatus
+import com.c2.companion.voice.LiveWebSocketStatus
 import com.c2.companion.voice.GeminiLiveClient
 import com.c2.companion.voice.GeminiTtsEngine
 import com.c2.companion.voice.MicOwner
@@ -206,6 +212,7 @@ fun C2App(
     var lastBoundaryTapMs by remember { mutableLongStateOf(0L) }
 
     val runtimeState by C2RuntimeStateManager.state.collectAsState()
+    val liveDiag by LiveDiagnosticTracker.snapshot.collectAsState()
     val apiDiag by llmClientDelegate.value.diagnosticState.collectAsState()
     val isLiveConnected = runtimeState.geminiLiveState == GeminiLiveState.CONNECTED
     val isLiveSessionOpen = runtimeState.geminiLiveState == GeminiLiveState.CONNECTING ||
@@ -931,15 +938,68 @@ fun C2App(
                             },
                         )
                         StatusChipPill(
-                            label = "Live",
-                            value = runtimeState.geminiLiveState.label,
-                            highlightColor = when (runtimeState.geminiLiveState) {
-                                GeminiLiveState.CONNECTED -> C2Colors.StatusSuccess
-                                GeminiLiveState.CONNECTING, GeminiLiveState.RECONNECTING -> C2Colors.StatusWarning
-                                GeminiLiveState.ERROR -> C2Colors.StatusError
-                                GeminiLiveState.DISCONNECTED -> C2Colors.GlassBorder
+                            label = "Live Session",
+                            value = liveDiag.sessionStatus.label,
+                            highlightColor = when (liveDiag.sessionStatus) {
+                                LiveSessionStatus.READY -> C2Colors.StatusSuccess
+                                LiveSessionStatus.INITIALIZING -> C2Colors.StatusWarning
+                                LiveSessionStatus.ERROR -> C2Colors.StatusError
+                                LiveSessionStatus.IDLE -> C2Colors.GlassBorder
                             },
                         )
+                        StatusChipPill(
+                            label = "WS",
+                            value = liveDiag.wsStatus.label,
+                            highlightColor = when (liveDiag.wsStatus) {
+                                LiveWebSocketStatus.CONNECTED -> C2Colors.StatusSuccess
+                                LiveWebSocketStatus.CONNECTING -> C2Colors.StatusWarning
+                                LiveWebSocketStatus.DISCONNECTED -> C2Colors.GlassBorder
+                            },
+                        )
+                        StatusChipPill(
+                            label = "Mic",
+                            value = if (voiceMode == VoiceMode.GEMINI_LIVE || isLiveSessionOpen) {
+                                liveDiag.micStatus.label
+                            } else {
+                                runtimeState.micState.label
+                            },
+                            highlightColor = if (voiceMode == VoiceMode.GEMINI_LIVE || isLiveSessionOpen) {
+                                when (liveDiag.micStatus) {
+                                    LiveMicStatus.CAPTURING -> C2Colors.StatusSuccess
+                                    LiveMicStatus.MUTED -> C2Colors.StatusWarning
+                                    LiveMicStatus.ERROR -> C2Colors.StatusError
+                                    LiveMicStatus.READY -> C2Colors.GlassBorder
+                                }
+                            } else {
+                                when (runtimeState.micState) {
+                                    MicOwnershipState.IN_USE_GEMINI_LIVE, MicOwnershipState.IN_USE_VOICE_COMMAND -> C2Colors.StatusSuccess
+                                    MicOwnershipState.IN_USE_WAKE_WORD -> C2Colors.AccentViolet
+                                    MicOwnershipState.PERMISSION_REQUIRED -> C2Colors.StatusError
+                                    MicOwnershipState.AVAILABLE -> C2Colors.GlassBorder
+                                }
+                            },
+                        )
+                        if (voiceMode == VoiceMode.GEMINI_LIVE || isLiveSessionOpen || liveDiag.sessionStatus == LiveSessionStatus.ERROR) {
+                            StatusChipPill(
+                                label = "Audio In",
+                                value = liveDiag.audioInputStatus.label,
+                                highlightColor = when (liveDiag.audioInputStatus) {
+                                    LiveAudioInputStatus.SENDING -> C2Colors.StatusSuccess
+                                    LiveAudioInputStatus.NO_DATA -> C2Colors.StatusWarning
+                                    LiveAudioInputStatus.IDLE -> C2Colors.GlassBorder
+                                },
+                            )
+                            StatusChipPill(
+                                label = "Audio Out",
+                                value = liveDiag.audioOutputStatus.label,
+                                highlightColor = when (liveDiag.audioOutputStatus) {
+                                    LiveAudioOutputStatus.PLAYING -> C2Colors.StatusSuccess
+                                    LiveAudioOutputStatus.RECEIVING -> C2Colors.AccentViolet
+                                    LiveAudioOutputStatus.NO_RESPONSE -> C2Colors.StatusWarning
+                                    LiveAudioOutputStatus.IDLE -> C2Colors.GlassBorder
+                                },
+                            )
+                        }
                         StatusChipPill(
                             label = "TTS",
                             value = runtimeState.geminiTtsState.label,
@@ -948,16 +1008,6 @@ fun C2App(
                                 GeminiTtsState.LOADING, GeminiTtsState.PAUSED -> C2Colors.AccentViolet
                                 GeminiTtsState.ERROR -> C2Colors.StatusError
                                 GeminiTtsState.READY -> C2Colors.GlassBorder
-                            },
-                        )
-                        StatusChipPill(
-                            label = "Mic",
-                            value = runtimeState.micState.label,
-                            highlightColor = when (runtimeState.micState) {
-                                MicOwnershipState.IN_USE_GEMINI_LIVE, MicOwnershipState.IN_USE_VOICE_COMMAND -> C2Colors.StatusSuccess
-                                MicOwnershipState.IN_USE_WAKE_WORD -> C2Colors.AccentViolet
-                                MicOwnershipState.PERMISSION_REQUIRED -> C2Colors.StatusError
-                                MicOwnershipState.AVAILABLE -> C2Colors.GlassBorder
                             },
                         )
                     }

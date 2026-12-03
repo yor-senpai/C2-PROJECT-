@@ -34,8 +34,15 @@ import com.c2.companion.voice.C2VoiceCommandEngine
 import com.c2.companion.voice.C2WakeWordEngine
 import com.c2.companion.voice.C2WakeWordModelManager
 import com.c2.companion.voice.GeminiTtsEngine
+import com.c2.companion.voice.LiveAudioInputStatus
+import com.c2.companion.voice.LiveAudioOutputStatus
+import com.c2.companion.voice.LiveDiagnosticTracker
+import com.c2.companion.voice.LiveMicStatus
+import com.c2.companion.voice.LiveSessionStatus
+import com.c2.companion.voice.LiveWebSocketStatus
 import com.c2.companion.voice.LiveWireCodec
 import com.c2.companion.voice.MicOwner
+import okio.ByteString.Companion.encodeUtf8
 import com.c2.companion.voice.PlaybackOwner
 import com.c2.companion.voice.WakeWordStateMachine
 import kotlinx.coroutines.test.runTest
@@ -646,5 +653,105 @@ class C2CoreTests {
         assertTrue(C2Logger.exportPlainText().contains("[WakeStart] ms="))
         C2Logger.clear()
         assertEquals(0, C2Logger.entries.value.size)
+    }
+
+    @Test
+    fun geminiLive_binaryByteStringFrames_minimalSetup_toolCalls_andDiagnostics() {
+        // 1. Binary ByteString UTF-8 WebSocket frame decoding (fixes stuck at Connecting)
+        val binarySetupAck = """{"setupComplete":{}}""".encodeUtf8()
+        val parsedSetup = LiveWireCodec.parseServerFrame(binarySetupAck.utf8())
+        assertNotNull(parsedSetup)
+        assertTrue(parsedSetup!!.setupComplete)
+
+        // 2. Full vs minimal compatibility setup JSON
+        val fullSetup = LiveWireCodec.buildSetupJson(
+            model = "gemini-2.5-flash-native-audio-preview-12-2025",
+            systemInstruction = "You are C2.",
+            voiceName = "Aoede",
+            minimalSetup = false,
+        )
+        assertTrue(fullSetup.contains("contextWindowCompression"))
+        assertTrue(fullSetup.contains("inputAudioTranscription"))
+
+        val minimalSetup = LiveWireCodec.buildSetupJson(
+            model = "gemini-2.0-flash-live-001",
+            systemInstruction = "",
+            voiceName = "Aoede",
+            minimalSetup = true,
+        )
+        assertFalse(minimalSetup.contains("contextWindowCompression"))
+        assertFalse(minimalSetup.contains("systemInstruction"))
+
+        // 3. Realtime audio frames: modern `audio` vs legacy `mediaChunks`
+        val modernAudio = LiveWireCodec.buildAudioFrameJson("AAAA", useLegacyMediaChunks = false)
+        assertTrue(modernAudio.contains("\"audio\""))
+        val legacyAudio = LiveWireCodec.buildAudioFrameJson("AAAA", useLegacyMediaChunks = true)
+        assertTrue(legacyAudio.contains("\"mediaChunks\""))
+
+        // 4. Multi-part server response: preserves BOTH text/transcription AND PCM audio + custom rate & toolCall
+        val combinedServerJson = """
+            {
+              "serverContent": {
+                "inputTranscription": {"text": "hello c2"},
+                "outputTranscription": {"text": "Hi Master"},
+                "modelTurn": {
+                  "parts": [
+                    {"text": "Hi Master"},
+                    {"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AQIDBA=="}}
+                  ]
+                },
+                "turnComplete": true
+              },
+              "toolCall": {
+                "functionCalls": [{"id": "call-1", "name": "get_time", "args": {}}]
+              }
+            }
+        """.trimIndent().encodeUtf8()
+        val parsedReply = LiveWireCodec.parseServerFrame(combinedServerJson.utf8())!!
+        assertEquals("hello c2", parsedReply.inputTranscript)
+        assertEquals("Hi Master", parsedReply.outputTranscript)
+        assertEquals(listOf("AQIDBA=="), parsedReply.audioBase64)
+        assertEquals(24000, parsedReply.audioSampleRateHz)
+        assertEquals(1, parsedReply.toolCalls.size)
+        assertEquals("call-1", parsedReply.toolCalls.first().id)
+        assertTrue(LiveWireCodec.buildToolResponseJson("call-1", "get_time", "ok").contains("functionResponses"))
+
+        // 5. Independent 5-channel LiveDiagnosticTracker + redaction + zero-frame check
+        LiveDiagnosticTracker.clear()
+        LiveDiagnosticTracker.beginSession("models/gemini-2.5-flash-native-audio-preview-12-2025")
+        LiveDiagnosticTracker.markPermissionGranted()
+        LiveDiagnosticTracker.markWebSocketConnecting("models/gemini-2.5-flash-native-audio-preview-12-2025")
+        // Before setupComplete: session must still be INITIALIZING and mic MUST NOT claim CAPTURING!
+        assertEquals(LiveWebSocketStatus.CONNECTING, LiveDiagnosticTracker.snapshot.value.wsStatus)
+        assertEquals(LiveSessionStatus.INITIALIZING, LiveDiagnosticTracker.snapshot.value.sessionStatus)
+        assertEquals(LiveMicStatus.READY, LiveDiagnosticTracker.snapshot.value.micStatus)
+
+        LiveDiagnosticTracker.markWebSocketConnected()
+        LiveDiagnosticTracker.markSetupSent("models/gemini-2.5-flash-native-audio-preview-12-2025", minimal = false)
+        LiveDiagnosticTracker.markSetupComplete("models/gemini-2.5-flash-native-audio-preview-12-2025", "binary")
+        LiveDiagnosticTracker.markAudioCaptureStarted(16000, "VOICE_COMMUNICATION", hasAec = true)
+        assertEquals(LiveSessionStatus.READY, LiveDiagnosticTracker.snapshot.value.sessionStatus)
+        assertEquals(LiveMicStatus.CAPTURING, LiveDiagnosticTracker.snapshot.value.micStatus)
+
+        assertFalse(LiveDiagnosticTracker.hasNonZeroPcm16(byteArrayOf(0, 0, 0, 0)))
+        assertTrue(LiveDiagnosticTracker.hasNonZeroPcm16(byteArrayOf(0x10, 0x02, 0x00, 0x00)))
+        LiveDiagnosticTracker.recordCapturedFrame(nonZero = true, rmsLevel = 0.25f, isFirstCapture = true)
+        LiveDiagnosticTracker.recordSentFrame(bytesLen = 1600, isFirstSend = true)
+        assertEquals(LiveAudioInputStatus.SENDING, LiveDiagnosticTracker.snapshot.value.audioInputStatus)
+
+        LiveDiagnosticTracker.recordInputTranscription(8)
+        LiveDiagnosticTracker.recordServerResponse("audio=1 text=1 turnComplete=true")
+        LiveDiagnosticTracker.recordOutputAudioChunk(bytesLen = 4096, sampleRateHz = 24000, isFirstChunk = true)
+        LiveDiagnosticTracker.markAudioPlaybackStarted(24000)
+        assertEquals(LiveAudioOutputStatus.PLAYING, LiveDiagnosticTracker.snapshot.value.audioOutputStatus)
+
+        LiveDiagnosticTracker.markConnectionFailed("error key=AIzaSecretTestKey1234567890123456", code = 1007)
+        val report = LiveDiagnosticTracker.exportDiagnosticsText()
+        assertFalse(report.contains("AIzaSecretTestKey"))
+        assertTrue(report.contains("[Live] Setup Complete"))
+        assertTrue(report.contains("[Mic] Audio Frames Sent"))
+        assertTrue(report.contains("[Android] Audio Playback Started"))
+        assertTrue(report.contains("[Live] Connection Failed"))
+        LiveDiagnosticTracker.clear()
     }
 }

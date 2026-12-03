@@ -557,6 +557,13 @@ class LlmClient(
         }
     }
 
+    fun peekCachedBidiModels(cleanKey: String): List<String> {
+        val trimmed = cleanKey.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val cached = cachedCatalogByKey[trimmed.hashCode()]?.second ?: return emptyList()
+        return cached.filter { it.supportsBidiLive() }.map { "models/${it.name}" }
+    }
+
     suspend fun findVerifiedBidiModels(cleanKey: String): List<String> = withContext(Dispatchers.IO) {
         val catalog = runCatching { fetchVerifiedCatalog(cleanKey) }.getOrDefault(emptyList())
         catalog.filter { it.supportsBidiLive() }.map { "models/${it.name}" }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.c2.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "5.2.0-c2-rox-voice-log"
+        versionCode = 19
+        versionName = "5.2.1-c2-live-fix"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

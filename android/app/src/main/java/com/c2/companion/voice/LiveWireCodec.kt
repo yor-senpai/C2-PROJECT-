@@ -12,11 +12,22 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+data class LiveToolCall(
+    val id: String,
+    val name: String,
+    val argsJson: String = "{}",
+)
+
 data class LiveServerFrame(
     val setupComplete: Boolean = false,
     val audioBase64: List<String> = emptyList(),
+    val audioSampleRateHz: Int = 24000,
+    val textParts: List<String> = emptyList(),
     val inputTranscript: String? = null,
     val outputTranscript: String? = null,
+    val toolCalls: List<LiveToolCall> = emptyList(),
+    val hasServerContent: Boolean = false,
+    val hasUsageMetadata: Boolean = false,
     val turnComplete: Boolean = false,
     val interrupted: Boolean = false,
     val sessionResumptionHandle: String? = null,
@@ -32,6 +43,7 @@ data class LiveServerFrame(
  */
 object LiveWireCodec {
     private val json = Json { ignoreUnknownKeys = true }
+    private val rateRegex = Regex("""rate\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
 
     fun endpointUrl(apiKey: String): String {
         return "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${apiKey.trim()}"
@@ -42,6 +54,7 @@ object LiveWireCodec {
         systemInstruction: String,
         voiceName: String = C2Defaults.DEFAULT_LIVE_VOICE,
         resumeHandle: String? = null,
+        minimalSetup: Boolean = false,
     ): String {
         val cleanModel = if (model.startsWith("models/")) model.trim() else "models/${model.trim()}"
         val payload = buildJsonObject {
@@ -59,32 +72,62 @@ object LiveWireCodec {
                         })
                     })
                 })
-                put("systemInstruction", buildJsonObject {
-                    put("parts", buildJsonArray {
-                        add(buildJsonObject { put("text", systemInstruction) })
+                if (systemInstruction.isNotBlank()) {
+                    put("systemInstruction", buildJsonObject {
+                        put("parts", buildJsonArray {
+                            add(buildJsonObject { put("text", systemInstruction) })
+                        })
                     })
-                })
-                put("inputAudioTranscription", buildJsonObject {})
-                put("outputAudioTranscription", buildJsonObject {})
-                put("contextWindowCompression", buildJsonObject {
-                    put("slidingWindow", buildJsonObject {})
-                })
-                put("sessionResumption", buildJsonObject {
-                    if (!resumeHandle.isNullOrBlank()) {
-                        put("handle", resumeHandle)
-                    }
-                })
+                }
+                if (!minimalSetup) {
+                    put("inputAudioTranscription", buildJsonObject {})
+                    put("outputAudioTranscription", buildJsonObject {})
+                    put("contextWindowCompression", buildJsonObject {
+                        put("slidingWindow", buildJsonObject {})
+                    })
+                    put("sessionResumption", buildJsonObject {
+                        if (!resumeHandle.isNullOrBlank()) {
+                            put("handle", resumeHandle)
+                        }
+                    })
+                }
             })
         }
         return payload.toString()
     }
 
-    fun buildAudioFrameJson(base64Pcm16k: String): String {
+    fun buildAudioFrameJson(base64Pcm16k: String, useLegacyMediaChunks: Boolean = false): String {
         val payload = buildJsonObject {
             put("realtimeInput", buildJsonObject {
-                put("audio", buildJsonObject {
-                    put("mimeType", "audio/pcm;rate=16000")
-                    put("data", base64Pcm16k)
+                if (useLegacyMediaChunks) {
+                    put("mediaChunks", buildJsonArray {
+                        add(buildJsonObject {
+                            put("mimeType", "audio/pcm;rate=16000")
+                            put("data", base64Pcm16k)
+                        })
+                    })
+                } else {
+                    put("audio", buildJsonObject {
+                        put("mimeType", "audio/pcm;rate=16000")
+                        put("data", base64Pcm16k)
+                    })
+                }
+            })
+        }
+        return payload.toString()
+    }
+
+    fun buildToolResponseJson(callId: String, name: String, resultText: String): String {
+        val payload = buildJsonObject {
+            put("toolResponse", buildJsonObject {
+                put("functionResponses", buildJsonArray {
+                    add(buildJsonObject {
+                        put("id", callId)
+                        put("name", name)
+                        put("response", buildJsonObject {
+                            put("result", resultText)
+                        })
+                    })
                 })
             })
         }
@@ -141,19 +184,46 @@ object LiveWireCodec {
             val outputTranscript = sc?.get("outputTranscription")?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
 
             val audioChunks = mutableListOf<String>()
+            val textParts = mutableListOf<String>()
+            var detectedSampleRate = 24000
             val parts = sc?.get("modelTurn")?.jsonObject?.get("parts")?.jsonArray ?: JsonArray(emptyList())
             for (part in parts) {
                 val obj = part.jsonObject
+                obj["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { txt ->
+                    textParts += txt
+                }
                 val inlineData = obj["inlineData"]?.jsonObject
+                val mimeType = inlineData?.get("mimeType")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val parsedRate = rateRegex.find(mimeType)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                if (parsedRate != null && parsedRate in 8000..48000) {
+                    detectedSampleRate = parsedRate
+                }
                 val data = inlineData?.get("data")?.jsonPrimitive?.contentOrNull
                 if (!data.isNullOrEmpty()) audioChunks += data
+            }
+
+            val parsedToolCalls = mutableListOf<LiveToolCall>()
+            val fnCalls = root["toolCall"]?.jsonObject?.get("functionCalls")?.jsonArray ?: JsonArray(emptyList())
+            for (call in fnCalls) {
+                val callObj = call.jsonObject
+                val id = callObj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val name = callObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val args = callObj["args"]?.toString() ?: "{}"
+                if (name.isNotBlank()) {
+                    parsedToolCalls += LiveToolCall(id = id, name = name, argsJson = args)
+                }
             }
 
             LiveServerFrame(
                 setupComplete = setupDone,
                 audioBase64 = audioChunks,
+                audioSampleRateHz = detectedSampleRate,
+                textParts = textParts,
                 inputTranscript = inputTranscript,
                 outputTranscript = outputTranscript,
+                toolCalls = parsedToolCalls,
+                hasServerContent = sc != null,
+                hasUsageMetadata = root.containsKey("usageMetadata"),
                 turnComplete = turnComplete,
                 interrupted = interrupted,
                 sessionResumptionHandle = resumeHandle,
