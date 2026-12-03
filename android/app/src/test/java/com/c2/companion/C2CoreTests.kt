@@ -29,22 +29,16 @@ import com.c2.companion.perf.C2PerfMode
 import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.skills.C2SkillRepository
 import com.c2.companion.tasks.C2TaskStore
-import com.c2.companion.voice.C2AudioCoordinator
-import com.c2.companion.voice.C2VoiceCommandEngine
+import com.c2.companion.voice.BoundedPcmQueue
+import com.c2.companion.voice.C2WakeMicArbiter
 import com.c2.companion.voice.C2WakeWordEngine
 import com.c2.companion.voice.C2WakeWordModelManager
-import com.c2.companion.voice.GeminiTtsEngine
-import com.c2.companion.voice.LiveAudioInputStatus
-import com.c2.companion.voice.LiveAudioOutputStatus
-import com.c2.companion.voice.LiveDiagnosticTracker
-import com.c2.companion.voice.LiveMicStatus
-import com.c2.companion.voice.LiveSessionStatus
-import com.c2.companion.voice.LiveWebSocketStatus
-import com.c2.companion.voice.LiveWireCodec
-import com.c2.companion.voice.MicOwner
-import okio.ByteString.Companion.encodeUtf8
-import com.c2.companion.voice.PlaybackOwner
+import com.c2.companion.voice.RikoAudioEngine
+import com.c2.companion.voice.RikoGeminiLiveProtocol
+import com.c2.companion.voice.RikoLiveServerEvent
+import com.c2.companion.voice.VrmQuality
 import com.c2.companion.voice.WakeWordStateMachine
+import okio.ByteString.Companion.encodeUtf8
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -261,27 +255,7 @@ class C2CoreTests {
     }
 
     @Test
-    fun geminiTts_wakeWord_andEventBus_workAccurately() {
-        val cleaned = GeminiTtsEngine.normalizeSpeechText("Hello **Master**! Check [link](https://example.com) नमस्ते `code`")
-        assertTrue(cleaned.contains("Hello Master! Check link नमस्ते code"))
-
-        val ttsReq = GeminiTtsEngine.buildTtsRequestJson("Namaste!", "Veda")
-        assertTrue(ttsReq.contains("AUDIO"))
-        assertTrue(ttsReq.contains("\"voiceName\":\"Veda\""))
-
-        // Build synthetic 44-byte RIFF/WAV header + 4 PCM bytes (24 kHz)
-        val wav = ByteArray(48)
-        wav[0] = 'R'.code.toByte(); wav[1] = 'I'.code.toByte(); wav[2] = 'F'.code.toByte(); wav[3] = 'F'.code.toByte()
-        wav[24] = (24000 and 0xFF).toByte()
-        wav[25] = ((24000 ushr 8) and 0xFF).toByte()
-        wav[44] = 0x01; wav[45] = 0x02; wav[46] = 0x03; wav[47] = 0x04
-        val wavB64 = Base64.getEncoder().encodeToString(wav)
-        val ttsResp = """{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/wav","data":"$wavB64"}}]}}]}"""
-        val decoded = GeminiTtsEngine.parseTtsResponseAudio(ttsResp)
-        assertNotNull(decoded)
-        assertEquals(24000, decoded!!.sampleRateHz)
-        assertArrayEquals(byteArrayOf(0x01, 0x02, 0x03, 0x04), decoded.pcm16Mono)
-
+    fun rikoWakeWordAndEventBus_workAccurately() {
         // Wake word parser
         val w1 = C2WakeWordEngine.extractWakeCommand("Hey C2 open YouTube")
         assertTrue(w1.matched)
@@ -301,52 +275,51 @@ class C2CoreTests {
     }
 
     @Test
-    fun liveWireCodec_buildsSetupAndParsesServerFrames() {
-        val setup = LiveWireCodec.buildSetupJson(
+    fun rikoProtocol_buildsSetupAudioAndParsesBinaryServerFrames() {
+        val setup = RikoGeminiLiveProtocol.buildSetupJson(
             model = C2Defaults.DEFAULT_LIVE_MODEL,
-            systemInstruction = "You are C2.",
             voiceName = "Aoede",
-            resumeHandle = "res-123",
+            systemPrompt = "You are C2.",
         )
         assertTrue(setup.contains(C2Defaults.DEFAULT_LIVE_MODEL))
         assertTrue(setup.contains("\"voiceName\":\"Aoede\""))
         assertTrue(setup.contains("\"inputAudioTranscription\""))
-        assertTrue(setup.contains("\"handle\":\"res-123\""))
-        assertTrue(LiveWireCodec.buildAudioStreamEndJson().contains("\"audioStreamEnd\":true"))
+        assertTrue(RikoGeminiLiveProtocol.buildAudioStreamEndJson().contains("\"audioStreamEnd\":true"))
 
-        val errFrame = LiveWireCodec.parseServerFrame(
+        val chunkJson = RikoGeminiLiveProtocol.buildAudioChunkJson(byteArrayOf(0x01, 0x02, 0x03, 0x04))
+        assertTrue(chunkJson.contains("audio/pcm;rate=16000"))
+        assertTrue(chunkJson.contains("AQIDBA=="))
+
+        val errEvents = RikoGeminiLiveProtocol.parseServerMessage(
             """{"error":{"code":404,"status":"NOT_FOUND","message":"models/bad-live is not found"}}""",
         )
-        assertNotNull(errFrame)
-        assertEquals(404, errFrame!!.errorCode)
-        assertEquals("NOT_FOUND", errFrame.errorStatus)
-        assertTrue(errFrame.errorMessage!!.contains("not found"))
+        val err = errEvents.filterIsInstance<RikoLiveServerEvent.ErrorEvent>().firstOrNull()
+        assertNotNull(err)
+        assertEquals(404, err!!.code)
 
-        val frameJson = """
+        // Binary ByteString frame decoding (fixes setupComplete silent drop)
+        val frameBinary = """
             {
               "setupComplete": {},
-              "sessionResumptionUpdate": {"resumable": true, "newHandle": "handle-99"},
-              "goAway": {"timeLeft": "4.5s"},
               "serverContent": {
                 "interrupted": true,
                 "turnComplete": true,
                 "inputTranscription": {"text": "Hey C2"},
                 "outputTranscription": {"text": "Hi Master!"},
-                "modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm", "data": "AAAA"}}]}
+                "modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AQIDBA=="}}]}
               }
             }
-        """.trimIndent()
+        """.trimIndent().encodeUtf8()
 
-        val parsed = LiveWireCodec.parseServerFrame(frameJson)
-        assertNotNull(parsed)
-        assertTrue(parsed!!.setupComplete)
-        assertEquals("handle-99", parsed.sessionResumptionHandle)
-        assertEquals(4500L, parsed.goAwayTimeLeftMs)
-        assertTrue(parsed.interrupted)
-        assertTrue(parsed.turnComplete)
-        assertEquals("Hey C2", parsed.inputTranscript)
-        assertEquals("Hi Master!", parsed.outputTranscript)
-        assertEquals(listOf("AAAA"), parsed.audioBase64)
+        val events = RikoGeminiLiveProtocol.parseServerMessage(frameBinary.utf8())
+        assertTrue(events.any { it is RikoLiveServerEvent.SetupComplete })
+        assertTrue(events.any { it is RikoLiveServerEvent.Interrupted })
+        assertTrue(events.any { it is RikoLiveServerEvent.TurnComplete })
+        assertTrue(events.any { it is RikoLiveServerEvent.InputTranscript && it.text == "Hey C2" })
+        assertTrue(events.any { it is RikoLiveServerEvent.OutputTranscript && it.text == "Hi Master!" })
+        val audio = events.filterIsInstance<RikoLiveServerEvent.AudioChunk>().first()
+        assertArrayEquals(byteArrayOf(0x01, 0x02, 0x03, 0x04), audio.pcmBytes)
+        assertEquals(24000, audio.sampleRateHz)
     }
 
     @Test
@@ -373,12 +346,13 @@ class C2CoreTests {
     }
 
     @Test
-    fun voiceEngine_languageMappingAndSpeechErrors() {
-        assertEquals("hi-IN", C2VoiceCommandEngine.resolveRecognizerTag("hi"))
-        assertEquals("en-US", C2VoiceCommandEngine.resolveRecognizerTag("en"))
-        assertEquals("en-IN", C2VoiceCommandEngine.resolveRecognizerTag("hinglish"))
-        assertTrue(C2VoiceCommandEngine.mapSpeechError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS).contains("Microphone"))
-        assertTrue(C2VoiceCommandEngine.mapSpeechError(SpeechRecognizer.ERROR_NO_MATCH).contains("try again"))
+    fun rikoAudioEngine_rmsAndVrmQualityProfiles() {
+        assertEquals(0f, RikoAudioEngine.computePcm16Rms(byteArrayOf(0, 0, 0, 0)), 0.001f)
+        val loud = RikoAudioEngine.computePcm16Rms(byteArrayOf(0x00, 0x20, 0x00, 0x20))
+        assertTrue(loud > 0.1f)
+        assertEquals(VrmQuality.LOW, VrmQuality.fromName("low"))
+        assertEquals(VrmQuality.HIGH, VrmQuality.fromName("HIGH"))
+        assertEquals(VrmQuality.MEDIUM, VrmQuality.fromName("unknown"))
     }
 
     @Test
@@ -516,9 +490,9 @@ class C2CoreTests {
     }
 
     @Test
-    fun wakeWordStateMachine_and_audioCoordinator_preventConflicts() {
+    fun wakeWordStateMachine_and_rikoMicArbiter_preventConflicts() {
         C2RuntimeStateManager.resetForTest()
-        C2AudioCoordinator.resetForTest()
+        C2WakeMicArbiter.setConversationUsingMic(false)
 
         // 1. State Machine separation: Wake Word paused MUST NOT change Assistant Ready or Gemini Live status
         val sm = WakeWordStateMachine()
@@ -530,7 +504,7 @@ class C2CoreTests {
         sm.onDetectorListeningStarted()
         assertEquals(WakeWordState.ACTIVE, sm.state())
 
-        sm.onSuppressed("Yielded to Gemini Live")
+        sm.onSuppressed("Yielded to Riko Live")
         assertEquals(WakeWordState.PAUSED, sm.state())
         assertEquals(AssistantRunState.READY, C2RuntimeStateManager.state.value.assistantState)
         assertEquals(GeminiLiveState.DISCONNECTED, C2RuntimeStateManager.state.value.geminiLiveState)
@@ -540,45 +514,30 @@ class C2CoreTests {
         sm.onDisableRequested()
         assertEquals(WakeWordState.DISABLED, sm.state())
 
-        // 2. Audio Coordinator mutual exclusion (no simultaneous duplicate mic loops)
-        var yieldedTo: MicOwner? = null
-        var wakeResumed = 0
-        var ttsStopped = 0
-        val handler = object : C2AudioCoordinator.WakeYieldHandler {
-            override fun onYieldMicrophoneFor(newOwner: MicOwner) {
-                yieldedTo = newOwner
+        // 2. Wake Mic Arbiter pauses Wake Word whenever Riko conversation owns microphone
+        var pausedCount = 0
+        var resumedCount = 0
+        val listener = object : C2WakeMicArbiter.Listener {
+            override fun onPauseForConversation() {
+                pausedCount++
             }
 
-            override fun onMicrophoneAvailableForWake() {
-                wakeResumed++
+            override fun onConversationReleasedMic() {
+                resumedCount++
             }
         }
-        val ttsStopper: () -> Unit = { ttsStopped++ }
-        C2AudioCoordinator.registerWakeHandler(handler)
-        C2AudioCoordinator.registerTtsStopper(ttsStopper)
-
+        C2WakeMicArbiter.register(listener)
         try {
-            assertTrue(C2AudioCoordinator.acquireMic(MicOwner.WAKE_WORD))
-            assertTrue(C2AudioCoordinator.acquirePlayback(PlaybackOwner.GEMINI_TTS))
+            C2WakeMicArbiter.setConversationUsingMic(true)
+            assertTrue(C2WakeMicArbiter.isConversationUsingMic())
+            assertEquals(1, pausedCount)
 
-            // Starting Gemini Live yields Wake Word AND stops active TTS
-            assertTrue(C2AudioCoordinator.acquireMic(MicOwner.GEMINI_LIVE))
-            assertEquals(MicOwner.GEMINI_LIVE, yieldedTo)
-            assertEquals(1, ttsStopped)
-            assertEquals(MicOwnershipState.IN_USE_GEMINI_LIVE, C2RuntimeStateManager.state.value.micState)
-
-            // Duplicate Wake Word or TTS must be rejected while Live holds mic
-            assertFalse(C2AudioCoordinator.acquireMic(MicOwner.WAKE_WORD))
-            assertFalse(C2AudioCoordinator.acquirePlayback(PlaybackOwner.GEMINI_TTS))
-
-            // Stopping Live frees mic and signals Wake Word handler
-            C2AudioCoordinator.releaseMic(MicOwner.GEMINI_LIVE)
-            assertEquals(MicOwnershipState.AVAILABLE, C2RuntimeStateManager.state.value.micState)
-            assertEquals(1, wakeResumed)
+            C2WakeMicArbiter.setConversationUsingMic(false)
+            assertFalse(C2WakeMicArbiter.isConversationUsingMic())
+            assertEquals(1, resumedCount)
         } finally {
-            C2AudioCoordinator.unregisterWakeHandler(handler)
-            C2AudioCoordinator.unregisterTtsStopper(ttsStopper)
-            C2AudioCoordinator.resetForTest()
+            C2WakeMicArbiter.unregister(listener)
+            C2WakeMicArbiter.setConversationUsingMic(false)
         }
     }
 
@@ -656,102 +615,31 @@ class C2CoreTests {
     }
 
     @Test
-    fun geminiLive_binaryByteStringFrames_minimalSetup_toolCalls_andDiagnostics() {
-        // 1. Binary ByteString UTF-8 WebSocket frame decoding (fixes stuck at Connecting)
-        val binarySetupAck = """{"setupComplete":{}}""".encodeUtf8()
-        val parsedSetup = LiveWireCodec.parseServerFrame(binarySetupAck.utf8())
-        assertNotNull(parsedSetup)
-        assertTrue(parsedSetup!!.setupComplete)
+    fun boundedPcmQueue_exceeds160ChunksWithoutDroppingWordsOrSentences() {
+        // Reproduces & verifies fix for old 160-chunk poll()-eviction bug that skipped words/sentences!
+        val queue = BoundedPcmQueue()
+        val totalPackets = 450 // Well above the old 160 limit
+        for (idx in 0 until totalPackets) {
+            val chunk = ByteArray(1024) { (idx % 127).toByte() }
+            assertTrue("Chunk $idx must be accepted without dropping prior words", queue.enqueue(chunk, 24000, waitTimeoutMs = 500L))
+        }
+        assertEquals(totalPackets, queue.depth())
+        assertEquals(totalPackets * 1024, queue.bufferedBytes())
 
-        // 2. Full vs minimal compatibility setup JSON
-        val fullSetup = LiveWireCodec.buildSetupJson(
-            model = "gemini-2.5-flash-native-audio-preview-12-2025",
-            systemInstruction = "You are C2.",
-            voiceName = "Aoede",
-            minimalSetup = false,
-        )
-        assertTrue(fullSetup.contains("contextWindowCompression"))
-        assertTrue(fullSetup.contains("inputAudioTranscription"))
+        // Verify strict FIFO order from chunk 0..449 (NOT dropped!)
+        for (idx in 0 until totalPackets) {
+            val pkt = queue.take(10)
+            assertNotNull(pkt)
+            assertEquals((idx % 127).toByte(), pkt!!.bytes[0])
+        }
+        assertEquals(0, queue.depth())
 
-        val minimalSetup = LiveWireCodec.buildSetupJson(
-            model = "gemini-2.0-flash-live-001",
-            systemInstruction = "",
-            voiceName = "Aoede",
-            minimalSetup = true,
-        )
-        assertFalse(minimalSetup.contains("contextWindowCompression"))
-        assertFalse(minimalSetup.contains("systemInstruction"))
-
-        // 3. Realtime audio frames: modern `audio` vs legacy `mediaChunks`
-        val modernAudio = LiveWireCodec.buildAudioFrameJson("AAAA", useLegacyMediaChunks = false)
-        assertTrue(modernAudio.contains("\"audio\""))
-        val legacyAudio = LiveWireCodec.buildAudioFrameJson("AAAA", useLegacyMediaChunks = true)
-        assertTrue(legacyAudio.contains("\"mediaChunks\""))
-
-        // 4. Multi-part server response: preserves BOTH text/transcription AND PCM audio + custom rate & toolCall
-        val combinedServerJson = """
-            {
-              "serverContent": {
-                "inputTranscription": {"text": "hello c2"},
-                "outputTranscription": {"text": "Hi Master"},
-                "modelTurn": {
-                  "parts": [
-                    {"text": "Hi Master"},
-                    {"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": "AQIDBA=="}}
-                  ]
-                },
-                "turnComplete": true
-              },
-              "toolCall": {
-                "functionCalls": [{"id": "call-1", "name": "get_time", "args": {}}]
-              }
-            }
-        """.trimIndent().encodeUtf8()
-        val parsedReply = LiveWireCodec.parseServerFrame(combinedServerJson.utf8())!!
-        assertEquals("hello c2", parsedReply.inputTranscript)
-        assertEquals("Hi Master", parsedReply.outputTranscript)
-        assertEquals(listOf("AQIDBA=="), parsedReply.audioBase64)
-        assertEquals(24000, parsedReply.audioSampleRateHz)
-        assertEquals(1, parsedReply.toolCalls.size)
-        assertEquals("call-1", parsedReply.toolCalls.first().id)
-        assertTrue(LiveWireCodec.buildToolResponseJson("call-1", "get_time", "ok").contains("functionResponses"))
-
-        // 5. Independent 5-channel LiveDiagnosticTracker + redaction + zero-frame check
-        LiveDiagnosticTracker.clear()
-        LiveDiagnosticTracker.beginSession("models/gemini-2.5-flash-native-audio-preview-12-2025")
-        LiveDiagnosticTracker.markPermissionGranted()
-        LiveDiagnosticTracker.markWebSocketConnecting("models/gemini-2.5-flash-native-audio-preview-12-2025")
-        // Before setupComplete: session must still be INITIALIZING and mic MUST NOT claim CAPTURING!
-        assertEquals(LiveWebSocketStatus.CONNECTING, LiveDiagnosticTracker.snapshot.value.wsStatus)
-        assertEquals(LiveSessionStatus.INITIALIZING, LiveDiagnosticTracker.snapshot.value.sessionStatus)
-        assertEquals(LiveMicStatus.READY, LiveDiagnosticTracker.snapshot.value.micStatus)
-
-        LiveDiagnosticTracker.markWebSocketConnected()
-        LiveDiagnosticTracker.markSetupSent("models/gemini-2.5-flash-native-audio-preview-12-2025", minimal = false)
-        LiveDiagnosticTracker.markSetupComplete("models/gemini-2.5-flash-native-audio-preview-12-2025", "binary")
-        LiveDiagnosticTracker.markAudioCaptureStarted(16000, "VOICE_COMMUNICATION", hasAec = true)
-        assertEquals(LiveSessionStatus.READY, LiveDiagnosticTracker.snapshot.value.sessionStatus)
-        assertEquals(LiveMicStatus.CAPTURING, LiveDiagnosticTracker.snapshot.value.micStatus)
-
-        assertFalse(LiveDiagnosticTracker.hasNonZeroPcm16(byteArrayOf(0, 0, 0, 0)))
-        assertTrue(LiveDiagnosticTracker.hasNonZeroPcm16(byteArrayOf(0x10, 0x02, 0x00, 0x00)))
-        LiveDiagnosticTracker.recordCapturedFrame(nonZero = true, rmsLevel = 0.25f, isFirstCapture = true)
-        LiveDiagnosticTracker.recordSentFrame(bytesLen = 1600, isFirstSend = true)
-        assertEquals(LiveAudioInputStatus.SENDING, LiveDiagnosticTracker.snapshot.value.audioInputStatus)
-
-        LiveDiagnosticTracker.recordInputTranscription(8)
-        LiveDiagnosticTracker.recordServerResponse("audio=1 text=1 turnComplete=true")
-        LiveDiagnosticTracker.recordOutputAudioChunk(bytesLen = 4096, sampleRateHz = 24000, isFirstChunk = true)
-        LiveDiagnosticTracker.markAudioPlaybackStarted(24000)
-        assertEquals(LiveAudioOutputStatus.PLAYING, LiveDiagnosticTracker.snapshot.value.audioOutputStatus)
-
-        LiveDiagnosticTracker.markConnectionFailed("error key=AIzaSecretTestKey1234567890123456", code = 1007)
-        val report = LiveDiagnosticTracker.exportDiagnosticsText()
-        assertFalse(report.contains("AIzaSecretTestKey"))
-        assertTrue(report.contains("[Live] Setup Complete"))
-        assertTrue(report.contains("[Mic] Audio Frames Sent"))
-        assertTrue(report.contains("[Android] Audio Playback Started"))
-        assertTrue(report.contains("[Live] Connection Failed"))
-        LiveDiagnosticTracker.clear()
+        // Explicit user interruption clears stale speech cleanly
+        assertTrue(queue.enqueue(byteArrayOf(9, 9, 9, 9), 24000))
+        val prevGen = queue.currentGeneration()
+        val nextGen = queue.interrupt()
+        assertTrue(nextGen > prevGen)
+        assertEquals(0, queue.depth())
+        assertEquals(0, queue.bufferedBytes())
     }
 }

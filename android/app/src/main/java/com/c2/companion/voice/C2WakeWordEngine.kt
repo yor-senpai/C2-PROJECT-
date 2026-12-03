@@ -39,6 +39,36 @@ import kotlin.math.sqrt
  * Explicit runtime state machine for Wake Word ("Hey C2" / "Wake up C2")
  * decoupled from [C2WakeWordEngine] Android AudioRecord/SpeechRecognizer APIs for unit testing.
  */
+object C2WakeMicArbiter {
+    private val conversationOwnsMic = AtomicBoolean(false)
+    private val listeners = java.util.concurrent.CopyOnWriteArraySet<Listener>()
+
+    interface Listener {
+        fun onPauseForConversation()
+        fun onConversationReleasedMic()
+    }
+
+    fun register(l: Listener) {
+        listeners.add(l)
+    }
+
+    fun unregister(l: Listener) {
+        listeners.remove(l)
+    }
+
+    fun isConversationUsingMic(): Boolean = conversationOwnsMic.get()
+
+    fun setConversationUsingMic(active: Boolean) {
+        val prev = conversationOwnsMic.getAndSet(active)
+        if (prev == active) return
+        if (active) {
+            listeners.forEach { runCatching { it.onPauseForConversation() } }
+        } else {
+            listeners.forEach { runCatching { it.onConversationReleasedMic() } }
+        }
+    }
+}
+
 class WakeWordStateMachine {
     private val _state = AtomicReference(WakeWordState.DISABLED)
     private val _detail = AtomicReference("Disabled")
@@ -114,7 +144,7 @@ class C2WakeWordEngine(
     private val context: Context,
     private val onWakeDetected: (trailingCommand: String?) -> Unit,
     private val onActiveChanged: (Boolean) -> Unit = {},
-) : C2AudioCoordinator.WakeYieldHandler {
+) : C2WakeMicArbiter.Listener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val enabled = AtomicBoolean(false)
@@ -143,16 +173,16 @@ class C2WakeWordEngine(
 
     fun isRunning(): Boolean = enabled.get() && !suppressed.get() && stateMachine.state() == WakeWordState.ACTIVE
 
-    override fun onYieldMicrophoneFor(newOwner: MicOwner) {
+    override fun onPauseForConversation() {
         if (!enabled.get()) return
         suppressed.set(true)
-        C2Logger.d(TAG, "Yielding wake microphone to $newOwner")
+        C2Logger.d(TAG, "Yielding wake microphone to Riko Live")
         stopCaptureHardwareOnly()
-        stateMachine.onSuppressed("Paused while mic in use (${newOwner.name.lowercase().replace('_', ' ')})")
+        stateMachine.onSuppressed("Paused while Riko Live uses microphone")
         onActiveChanged(false)
     }
 
-    override fun onMicrophoneAvailableForWake() {
+    override fun onConversationReleasedMic() {
         if (!enabled.get()) return
         suppressed.set(false)
         mainHandler.postDelayed({
@@ -175,12 +205,9 @@ class C2WakeWordEngine(
             return
         }
 
-        C2AudioCoordinator.registerWakeHandler(this)
+        C2WakeMicArbiter.register(this)
         enabled.set(true)
-        suppressed.set(
-            C2AudioCoordinator.currentMicOwner() == MicOwner.GEMINI_LIVE ||
-                C2AudioCoordinator.currentMicOwner() == MicOwner.VOICE_COMMAND,
-        )
+        suppressed.set(C2WakeMicArbiter.isConversationUsingMic())
 
         if (suppressed.get()) {
             stateMachine.onSuppressed("Paused while conversation owns microphone")
@@ -195,9 +222,9 @@ class C2WakeWordEngine(
         suppressed.set(false)
         cycleSeq.incrementAndGet()
         mainHandler.removeCallbacksAndMessages(null)
-        C2AudioCoordinator.unregisterWakeHandler(this)
+        C2WakeMicArbiter.unregister(this)
         stopCaptureHardwareOnly()
-        C2AudioCoordinator.releaseMic(MicOwner.WAKE_WORD, context)
+        C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
         stateMachine.onDisableRequested()
         C2Logger.i(TAG, "Wake word engine stopped.")
         onActiveChanged(false)
@@ -228,7 +255,6 @@ class C2WakeWordEngine(
             }
             recognizer = null
         }
-        C2AudioCoordinator.releaseMic(MicOwner.WAKE_WORD, context)
     }
 
     private fun beginWakeLoop() {
@@ -250,11 +276,12 @@ class C2WakeWordEngine(
             return
         }
 
-        if (!C2AudioCoordinator.acquireMic(MicOwner.WAKE_WORD, context)) {
+        if (C2WakeMicArbiter.isConversationUsingMic()) {
             stateMachine.onSuppressed("Waiting for active audio session to finish")
             onActiveChanged(false)
             return
         }
+        C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.IN_USE_WAKE_WORD)
 
         stopCaptureHardwareOnlyInternalKeepCoord()
         stateMachine.transitionTo(WakeWordState.INITIALISING, "Loading offline Vosk model (${modelDir.name})...")
@@ -390,11 +417,12 @@ class C2WakeWordEngine(
             return
         }
 
-        if (!C2AudioCoordinator.acquireMic(MicOwner.WAKE_WORD, context)) {
+        if (C2WakeMicArbiter.isConversationUsingMic()) {
             stateMachine.onSuppressed("Waiting for active audio session to finish")
             onActiveChanged(false)
             return
         }
+        C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.IN_USE_WAKE_WORD)
 
         stopCaptureHardwareOnlyInternalKeepCoord()
         stateMachine.transitionTo(WakeWordState.INITIALISING, "Initializing low-power wake detector...")
@@ -419,7 +447,6 @@ class C2WakeWordEngine(
 
         if (audioRec == null || audioRec.state != AudioRecord.STATE_INITIALIZED) {
             runCatching { audioRec?.release() }
-            C2AudioCoordinator.releaseMic(MicOwner.WAKE_WORD, context)
             stateMachine.onError("Microphone unavailable in current background state.")
             onActiveChanged(false)
             return
@@ -432,7 +459,6 @@ class C2WakeWordEngine(
 
         if (!startedOk) {
             runCatching { audioRec.release() }
-            C2AudioCoordinator.releaseMic(MicOwner.WAKE_WORD, context)
             stateMachine.onError("Android restricted background microphone access.")
             onActiveChanged(false)
             return
@@ -533,7 +559,6 @@ class C2WakeWordEngine(
                     recognizer = null
                     if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                         enabled.set(false)
-                        C2AudioCoordinator.releaseMic(MicOwner.WAKE_WORD, context)
                         stateMachine.onError("Microphone permission denied.", permissionMissing = true)
                         onActiveChanged(false)
                         return
