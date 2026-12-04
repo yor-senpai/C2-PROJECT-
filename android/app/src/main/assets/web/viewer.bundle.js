@@ -4751,7 +4751,907 @@ void main() {
 }
 `,hy={None:"none",Normal:"normal",LitShadeRate:"litShadeRate",UV:"uv"},Bf={None:"none",WorldCoordinates:"worldCoordinates",ScreenCoordinates:"screenCoordinates"},uy={3e3:"",3001:"srgb"};function Dh(i){return parseInt(An,10)>=152?i.colorSpace:uy[i.encoding]}var dy=class extends on{constructor(i={}){var e;super({vertexShader:ly,fragmentShader:cy}),this.uvAnimationScrollXSpeedFactor=0,this.uvAnimationScrollYSpeedFactor=0,this.uvAnimationRotationSpeedFactor=0,this.fog=!0,this.normalMapType=Jr,this._ignoreVertexColor=!0,this._v0CompatShade=!1,this._debugMode=hy.None,this._outlineWidthMode=Bf.None,this._isOutline=!1,i.transparentWithZWrite&&(i.depthWrite=!0),delete i.transparentWithZWrite,i.fog=!0,i.lights=!0,i.clipping=!0,this.uniforms=Ja.merge([re.common,re.normalmap,re.emissivemap,re.fog,re.lights,{litFactor:{value:new pe(1,1,1)},mapUvTransform:{value:new Ae},colorAlpha:{value:1},normalMapUvTransform:{value:new Ae},shadeColorFactor:{value:new pe(0,0,0)},shadeMultiplyTexture:{value:null},shadeMultiplyTextureUvTransform:{value:new Ae},shadingShiftFactor:{value:0},shadingShiftTexture:{value:null},shadingShiftTextureUvTransform:{value:new Ae},shadingShiftTextureScale:{value:1},shadingToonyFactor:{value:.9},giEqualizationFactor:{value:.9},matcapFactor:{value:new pe(1,1,1)},matcapTexture:{value:null},matcapTextureUvTransform:{value:new Ae},parametricRimColorFactor:{value:new pe(0,0,0)},rimMultiplyTexture:{value:null},rimMultiplyTextureUvTransform:{value:new Ae},rimLightingMixFactor:{value:1},parametricRimFresnelPowerFactor:{value:5},parametricRimLiftFactor:{value:0},emissive:{value:new pe(0,0,0)},emissiveIntensity:{value:1},emissiveMapUvTransform:{value:new Ae},outlineWidthMultiplyTexture:{value:null},outlineWidthMultiplyTextureUvTransform:{value:new Ae},outlineWidthFactor:{value:0},outlineColorFactor:{value:new pe(0,0,0)},outlineLightingMixFactor:{value:1},uvAnimationMaskTexture:{value:null},uvAnimationMaskTextureUvTransform:{value:new Ae},uvAnimationScrollXOffset:{value:0},uvAnimationScrollYOffset:{value:0},uvAnimationRotationPhase:{value:0}},(e=i.uniforms)!=null?e:{}]),this.setValues(i),this._uploadUniformsWorkaround(),this.customProgramCacheKey=()=>[...Object.entries(this._generateDefines()).map(([t,n])=>`${t}:${n}`),this.matcapTexture?`matcapTextureColorSpace:${Dh(this.matcapTexture)}`:"",this.shadeMultiplyTexture?`shadeMultiplyTextureColorSpace:${Dh(this.shadeMultiplyTexture)}`:"",this.rimMultiplyTexture?`rimMultiplyTextureColorSpace:${Dh(this.rimMultiplyTexture)}`:""].join(","),this.onBeforeCompile=t=>{let n=parseInt(An,10),s=Object.entries(Ff(Ff({},this._generateDefines()),this.defines)).filter(([r,o])=>!!o).map(([r,o])=>`#define ${r} ${o}`).join(`
 `)+`
-`;t.vertexShader=s+t.vertexShader,t.fragmentShader=s+t.fragmentShader,n<154&&(t.fragmentShader=t.fragmentShader.replace("#include <colorspace_fragment>","#include <encodings_fragment>"))}}get color(){return this.uniforms.litFactor.value}set color(i){this.uniforms.litFactor.value=i}get map(){return this.uniforms.map.value}set map(i){this.uniforms.map.value=i}get normalMap(){return this.uniforms.normalMap.value}set normalMap(i){this.uniforms.normalMap.value=i}get normalScale(){return this.uniforms.normalScale.value}set normalScale(i){this.uniforms.normalScale.value=i}get emissive(){return this.uniforms.emissive.value}set emissive(i){this.uniforms.emissive.value=i}get emissiveIntensity(){return this.uniforms.emissiveIntensity.value}set emissiveIntensity(i){this.uniforms.emissiveIntensity.value=i}get emissiveMap(){return this.uniforms.emissiveMap.value}set emissiveMap(i){this.uniforms.emissiveMap.value=i}get shadeColorFactor(){return this.uniforms.shadeColorFactor.value}set shadeColorFactor(i){this.uniforms.shadeColorFactor.value=i}get shadeMultiplyTexture(){return this.uniforms.shadeMultiplyTexture.value}set shadeMultiplyTexture(i){this.uniforms.shadeMultiplyTexture.value=i}get shadingShiftFactor(){return this.uniforms.shadingShiftFactor.value}set shadingShiftFactor(i){this.uniforms.shadingShiftFactor.value=i}get shadingShiftTexture(){return this.uniforms.shadingShiftTexture.value}set shadingShiftTexture(i){this.uniforms.shadingShiftTexture.value=i}get shadingShiftTextureScale(){return this.uniforms.shadingShiftTextureScale.value}set shadingShiftTextureScale(i){this.uniforms.shadingShiftTextureScale.value=i}get shadingToonyFactor(){return this.uniforms.shadingToonyFactor.value}set shadingToonyFactor(i){this.uniforms.shadingToonyFactor.value=i}get giEqualizationFactor(){return this.uniforms.giEqualizationFactor.value}set giEqualizationFactor(i){this.uniforms.giEqualizationFactor.value=i}get matcapFactor(){return this.uniforms.matcapFactor.value}set matcapFactor(i){this.uniforms.matcapFactor.value=i}get matcapTexture(){return this.uniforms.matcapTexture.value}set matcapTexture(i){this.uniforms.matcapTexture.value=i}get parametricRimColorFactor(){return this.uniforms.parametricRimColorFactor.value}set parametricRimColorFactor(i){this.uniforms.parametricRimColorFactor.value=i}get rimMultiplyTexture(){return this.uniforms.rimMultiplyTexture.value}set rimMultiplyTexture(i){this.uniforms.rimMultiplyTexture.value=i}get rimLightingMixFactor(){return this.uniforms.rimLightingMixFactor.value}set rimLightingMixFactor(i){this.uniforms.rimLightingMixFactor.value=i}get parametricRimFresnelPowerFactor(){return this.uniforms.parametricRimFresnelPowerFactor.value}set parametricRimFresnelPowerFactor(i){this.uniforms.parametricRimFresnelPowerFactor.value=i}get parametricRimLiftFactor(){return this.uniforms.parametricRimLiftFactor.value}set parametricRimLiftFactor(i){this.uniforms.parametricRimLiftFactor.value=i}get outlineWidthMultiplyTexture(){return this.uniforms.outlineWidthMultiplyTexture.value}set outlineWidthMultiplyTexture(i){this.uniforms.outlineWidthMultiplyTexture.value=i}get outlineWidthFactor(){return this.uniforms.outlineWidthFactor.value}set outlineWidthFactor(i){this.uniforms.outlineWidthFactor.value=i}get outlineColorFactor(){return this.uniforms.outlineColorFactor.value}set outlineColorFactor(i){this.uniforms.outlineColorFactor.value=i}get outlineLightingMixFactor(){return this.uniforms.outlineLightingMixFactor.value}set outlineLightingMixFactor(i){this.uniforms.outlineLightingMixFactor.value=i}get uvAnimationMaskTexture(){return this.uniforms.uvAnimationMaskTexture.value}set uvAnimationMaskTexture(i){this.uniforms.uvAnimationMaskTexture.value=i}get uvAnimationScrollXOffset(){return this.uniforms.uvAnimationScrollXOffset.value}set uvAnimationScrollXOffset(i){this.uniforms.uvAnimationScrollXOffset.value=i}get uvAnimationScrollYOffset(){return this.uniforms.uvAnimationScrollYOffset.value}set uvAnimationScrollYOffset(i){this.uniforms.uvAnimationScrollYOffset.value=i}get uvAnimationRotationPhase(){return this.uniforms.uvAnimationRotationPhase.value}set uvAnimationRotationPhase(i){this.uniforms.uvAnimationRotationPhase.value=i}get ignoreVertexColor(){return this._ignoreVertexColor}set ignoreVertexColor(i){this._ignoreVertexColor=i,this.needsUpdate=!0}get v0CompatShade(){return this._v0CompatShade}set v0CompatShade(i){this._v0CompatShade=i,this.needsUpdate=!0}get debugMode(){return this._debugMode}set debugMode(i){this._debugMode=i,this.needsUpdate=!0}get outlineWidthMode(){return this._outlineWidthMode}set outlineWidthMode(i){this._outlineWidthMode=i,this.needsUpdate=!0}get isOutline(){return this._isOutline}set isOutline(i){this._isOutline=i,this.needsUpdate=!0}get isMToonMaterial(){return!0}update(i){this._uploadUniformsWorkaround(),this._updateUVAnimation(i)}copy(i){return super.copy(i),this.map=i.map,this.normalMap=i.normalMap,this.emissiveMap=i.emissiveMap,this.shadeMultiplyTexture=i.shadeMultiplyTexture,this.shadingShiftTexture=i.shadingShiftTexture,this.matcapTexture=i.matcapTexture,this.rimMultiplyTexture=i.rimMultiplyTexture,this.outlineWidthMultiplyTexture=i.outlineWidthMultiplyTexture,this.uvAnimationMaskTexture=i.uvAnimationMaskTexture,this.normalMapType=i.normalMapType,this.uvAnimationScrollXSpeedFactor=i.uvAnimationScrollXSpeedFactor,this.uvAnimationScrollYSpeedFactor=i.uvAnimationScrollYSpeedFactor,this.uvAnimationRotationSpeedFactor=i.uvAnimationRotationSpeedFactor,this.ignoreVertexColor=i.ignoreVertexColor,this.v0CompatShade=i.v0CompatShade,this.debugMode=i.debugMode,this.outlineWidthMode=i.outlineWidthMode,this.isOutline=i.isOutline,this.needsUpdate=!0,this}_updateUVAnimation(i){this.uniforms.uvAnimationScrollXOffset.value+=i*this.uvAnimationScrollXSpeedFactor,this.uniforms.uvAnimationScrollYOffset.value+=i*this.uvAnimationScrollYSpeedFactor,this.uniforms.uvAnimationRotationPhase.value+=i*this.uvAnimationRotationSpeedFactor,this.uniforms.alphaTest.value=this.alphaTest,this.uniformsNeedUpdate=!0}_uploadUniformsWorkaround(){this.uniforms.opacity.value=this.opacity,this._updateTextureMatrix(this.uniforms.map,this.uniforms.mapUvTransform),this._updateTextureMatrix(this.uniforms.normalMap,this.uniforms.normalMapUvTransform),this._updateTextureMatrix(this.uniforms.emissiveMap,this.uniforms.emissiveMapUvTransform),this._updateTextureMatrix(this.uniforms.shadeMultiplyTexture,this.uniforms.shadeMultiplyTextureUvTransform),this._updateTextureMatrix(this.uniforms.shadingShiftTexture,this.uniforms.shadingShiftTextureUvTransform),this._updateTextureMatrix(this.uniforms.matcapTexture,this.uniforms.matcapTextureUvTransform),this._updateTextureMatrix(this.uniforms.rimMultiplyTexture,this.uniforms.rimMultiplyTextureUvTransform),this._updateTextureMatrix(this.uniforms.outlineWidthMultiplyTexture,this.uniforms.outlineWidthMultiplyTextureUvTransform),this._updateTextureMatrix(this.uniforms.uvAnimationMaskTexture,this.uniforms.uvAnimationMaskTextureUvTransform),this.uniformsNeedUpdate=!0}_generateDefines(){let i=parseInt(An,10),e=this.outlineWidthMultiplyTexture!==null,t=this.map!==null||this.normalMap!==null||this.emissiveMap!==null||this.shadeMultiplyTexture!==null||this.shadingShiftTexture!==null||this.rimMultiplyTexture!==null||this.uvAnimationMaskTexture!==null;return{THREE_VRM_THREE_REVISION:i,OUTLINE:this._isOutline,MTOON_USE_UV:e||t,MTOON_UVS_VERTEX_ONLY:e&&!t,V0_COMPAT_SHADE:this._v0CompatShade,USE_SHADEMULTIPLYTEXTURE:this.shadeMultiplyTexture!==null,USE_SHADINGSHIFTTEXTURE:this.shadingShiftTexture!==null,USE_MATCAPTEXTURE:this.matcapTexture!==null,USE_RIMMULTIPLYTEXTURE:this.rimMultiplyTexture!==null,USE_OUTLINEWIDTHMULTIPLYTEXTURE:this._isOutline&&this.outlineWidthMultiplyTexture!==null,USE_UVANIMATIONMASKTEXTURE:this.uvAnimationMaskTexture!==null,IGNORE_VERTEX_COLOR:this._ignoreVertexColor===!0,DEBUG_NORMAL:this._debugMode==="normal",DEBUG_LITSHADERATE:this._debugMode==="litShadeRate",DEBUG_UV:this._debugMode==="uv",OUTLINE_WIDTH_SCREEN:this._isOutline&&this._outlineWidthMode===Bf.ScreenCoordinates}}_updateTextureMatrix(i,e){i.value&&(i.value.matrixAutoUpdate&&i.value.updateMatrix(),e.value.copy(i.value.matrix))}},fy=new Set(["1.0","1.0-beta"]),cp=class gl{get name(){return gl.EXTENSION_NAME}constructor(e,t={}){var n,s,r,o;this.parser=e,this.materialType=(n=t.materialType)!=null?n:dy,this.renderOrderOffset=(s=t.renderOrderOffset)!=null?s:0,this.v0CompatShade=(r=t.v0CompatShade)!=null?r:!1,this.debugMode=(o=t.debugMode)!=null?o:"none",this._mToonMaterialSet=new Set}beforeRoot(){return ss(this,null,function*(){this._removeUnlitExtensionIfMToonExists()})}afterRoot(e){return ss(this,null,function*(){e.userData.vrmMToonMaterials=Array.from(this._mToonMaterialSet)})}getMaterialType(e){return this._getMToonExtension(e)?this.materialType:null}extendMaterialParams(e,t){let n=this._getMToonExtension(e);return n?this._extendMaterialParams(n,t):null}loadMesh(e){return ss(this,null,function*(){var t;let n=this.parser,r=(t=n.json.meshes)==null?void 0:t[e];if(r==null)throw new Error(`MToonMaterialLoaderPlugin: Attempt to use meshes[${e}] of glTF but the mesh doesn't exist`);let o=r.primitives,a=yield n.loadMesh(e);if(o.length===1){let l=a,c=o[0].material;c!=null&&this._setupPrimitive(l,c)}else{let l=a;for(let c=0;c<o.length;c++){let h=l.children[c],u=o[c].material;u!=null&&this._setupPrimitive(h,u)}}return a})}_removeUnlitExtensionIfMToonExists(){let n=this.parser.json.materials;n?.map((s,r)=>{var o;this._getMToonExtension(r)&&((o=s.extensions)!=null&&o.KHR_materials_unlit)&&delete s.extensions.KHR_materials_unlit})}_getMToonExtension(e){var t,n;let o=(t=this.parser.json.materials)==null?void 0:t[e];if(o==null){console.warn(`MToonMaterialLoaderPlugin: Attempt to use materials[${e}] of glTF but the material doesn't exist`);return}let a=(n=o.extensions)==null?void 0:n[gl.EXTENSION_NAME];if(a==null)return;let l=a.specVersion;if(!fy.has(l)){console.warn(`MToonMaterialLoaderPlugin: Unknown ${gl.EXTENSION_NAME} specVersion "${l}"`);return}return a}_extendMaterialParams(e,t){return ss(this,null,function*(){var n;delete t.metalness,delete t.roughness;let s=new ay(this.parser,t);s.assignPrimitive("transparentWithZWrite",e.transparentWithZWrite),s.assignColor("shadeColorFactor",e.shadeColorFactor),s.assignTexture("shadeMultiplyTexture",e.shadeMultiplyTexture,!0),s.assignPrimitive("shadingShiftFactor",e.shadingShiftFactor),s.assignTexture("shadingShiftTexture",e.shadingShiftTexture,!0),s.assignPrimitive("shadingShiftTextureScale",(n=e.shadingShiftTexture)==null?void 0:n.scale),s.assignPrimitive("shadingToonyFactor",e.shadingToonyFactor),s.assignPrimitive("giEqualizationFactor",e.giEqualizationFactor),s.assignColor("matcapFactor",e.matcapFactor),s.assignTexture("matcapTexture",e.matcapTexture,!0),s.assignColor("parametricRimColorFactor",e.parametricRimColorFactor),s.assignTexture("rimMultiplyTexture",e.rimMultiplyTexture,!0),s.assignPrimitive("rimLightingMixFactor",e.rimLightingMixFactor),s.assignPrimitive("parametricRimFresnelPowerFactor",e.parametricRimFresnelPowerFactor),s.assignPrimitive("parametricRimLiftFactor",e.parametricRimLiftFactor),s.assignPrimitive("outlineWidthMode",e.outlineWidthMode),s.assignPrimitive("outlineWidthFactor",e.outlineWidthFactor),s.assignTexture("outlineWidthMultiplyTexture",e.outlineWidthMultiplyTexture,!1),s.assignColor("outlineColorFactor",e.outlineColorFactor),s.assignPrimitive("outlineLightingMixFactor",e.outlineLightingMixFactor),s.assignTexture("uvAnimationMaskTexture",e.uvAnimationMaskTexture,!1),s.assignPrimitive("uvAnimationScrollXSpeedFactor",e.uvAnimationScrollXSpeedFactor),s.assignPrimitive("uvAnimationScrollYSpeedFactor",e.uvAnimationScrollYSpeedFactor),s.assignPrimitive("uvAnimationRotationSpeedFactor",e.uvAnimationRotationSpeedFactor),s.assignPrimitive("v0CompatShade",this.v0CompatShade),s.assignPrimitive("debugMode",this.debugMode),yield s.pending})}_setupPrimitive(e,t){let n=this._getMToonExtension(t);if(n){let s=this._parseRenderOrder(n);e.renderOrder=s+this.renderOrderOffset,this._generateOutline(e),this._addToMaterialSet(e);return}}_shouldGenerateOutline(e){return typeof e.outlineWidthMode=="string"&&e.outlineWidthMode!=="none"&&typeof e.outlineWidthFactor=="number"&&e.outlineWidthFactor>0}_generateOutline(e){let t=e.material;if(!(t instanceof Nt)||!this._shouldGenerateOutline(t))return;e.material=[t];let n=t.clone();n.name+=" (Outline)",n.isOutline=!0,n.side=Ot,e.material.push(n);let s=e.geometry,r=s.index?s.index.count:s.attributes.position.count/3;s.addGroup(0,r,0),s.addGroup(0,r,1)}_addToMaterialSet(e){let t=e.material,n=new Set;Array.isArray(t)?t.forEach(s=>n.add(s)):n.add(t);for(let s of n)this._mToonMaterialSet.add(s)}_parseRenderOrder(e){var t;return(e.transparentWithZWrite?0:19)+((t=e.renderQueueOffsetNumber)!=null?t:0)}};cp.EXTENSION_NAME="VRMC_materials_mtoon";var py=cp,my=(i,e,t)=>new Promise((n,s)=>{var r=l=>{try{a(t.next(l))}catch(c){s(c)}},o=l=>{try{a(t.throw(l))}catch(c){s(c)}},a=l=>l.done?n(l.value):Promise.resolve(l.value).then(r,o);a((t=t.apply(i,e)).next())}),hp=class Xh{get name(){return Xh.EXTENSION_NAME}constructor(e){this.parser=e}extendMaterialParams(e,t){return my(this,null,function*(){let n=this._getHDREmissiveMultiplierExtension(e);if(n==null)return;console.warn("VRMMaterialsHDREmissiveMultiplierLoaderPlugin: `VRMC_materials_hdr_emissiveMultiplier` is archived. Use `KHR_materials_emissive_strength` instead.");let s=n.emissiveMultiplier;t.emissiveIntensity=s})}_getHDREmissiveMultiplierExtension(e){var t,n;let o=(t=this.parser.json.materials)==null?void 0:t[e];if(o==null){console.warn(`VRMMaterialsHDREmissiveMultiplierLoaderPlugin: Attempt to use materials[${e}] of glTF but the material doesn't exist`);return}let a=(n=o.extensions)==null?void 0:n[Xh.EXTENSION_NAME];if(a!=null)return a}};hp.EXTENSION_NAME="VRMC_materials_hdr_emissiveMultiplier";var gy=hp,_y=Object.defineProperty,xy=Object.defineProperties,vy=Object.getOwnPropertyDescriptors,Hf=Object.getOwnPropertySymbols,yy=Object.prototype.hasOwnProperty,My=Object.prototype.propertyIsEnumerable,Vf=(i,e,t)=>e in i?_y(i,e,{enumerable:!0,configurable:!0,writable:!0,value:t}):i[e]=t,Wn=(i,e)=>{for(var t in e||(e={}))yy.call(e,t)&&Vf(i,t,e[t]);if(Hf)for(var t of Hf(e))My.call(e,t)&&Vf(i,t,e[t]);return i},kf=(i,e)=>xy(i,vy(e)),Sy=(i,e,t)=>new Promise((n,s)=>{var r=l=>{try{a(t.next(l))}catch(c){s(c)}},o=l=>{try{a(t.throw(l))}catch(c){s(c)}},a=l=>l.done?n(l.value):Promise.resolve(l.value).then(r,o);a((t=t.apply(i,e)).next())});function Js(i){return Math.pow(i,2.2)}var Ey=class{get name(){return"VRMMaterialsV0CompatPlugin"}constructor(i){var e;this.parser=i,this._renderQueueMapTransparent=new Map,this._renderQueueMapTransparentZWrite=new Map;let t=this.parser.json;t.extensionsUsed=(e=t.extensionsUsed)!=null?e:[],t.extensionsUsed.indexOf("KHR_texture_transform")===-1&&t.extensionsUsed.push("KHR_texture_transform")}beforeRoot(){return Sy(this,null,function*(){var i;let e=this.parser.json,t=(i=e.extensions)==null?void 0:i.VRM,n=t?.materialProperties;n&&(this._populateRenderQueueMap(n),n.forEach((s,r)=>{var o,a;let l=(o=e.materials)==null?void 0:o[r];if(l==null){console.warn(`VRMMaterialsV0CompatPlugin: Attempt to use materials[${r}] of glTF but the material doesn't exist`);return}if(s.shader==="VRM/MToon"){let c=this._parseV0MToonProperties(s,l);e.materials[r]=c}else if((a=s.shader)!=null&&a.startsWith("VRM/Unlit")){let c=this._parseV0UnlitProperties(s,l);e.materials[r]=c}else s.shader==="VRM_USE_GLTFSHADER"||console.warn(`VRMMaterialsV0CompatPlugin: Unknown shader: ${s.shader}`)}))})}_parseV0MToonProperties(i,e){var t,n,s,r,o,a,l,c,h,u,d,f,g,_,m,p,b,E,v,A,R,C,L,S,M,P,H,V,z,Z,G,$,k,oe,ie,Te,Ve,ht,nt,X,ae,ne,Ce,Pe,Oe,mt,Xe,I,st,we,Ze,Se,ut,ue,ke;let St=(n=(t=i.keywordMap)==null?void 0:t._ALPHABLEND_ON)!=null?n:!1,w=((s=i.floatProperties)==null?void 0:s._ZWrite)===1&&St,x=this._v0ParseRenderQueue(i),O=(o=(r=i.keywordMap)==null?void 0:r._ALPHATEST_ON)!=null?o:!1,q=St?"BLEND":O?"MASK":"OPAQUE",j=O?(l=(a=i.floatProperties)==null?void 0:a._Cutoff)!=null?l:.5:void 0,ye=((h=(c=i.floatProperties)==null?void 0:c._CullMode)!=null?h:2)===0,J=this._portTextureTransform(i),_e=((d=(u=i.vectorProperties)==null?void 0:u._Color)!=null?d:[1,1,1,1]).map((F,B)=>B===3?F:Js(F)),xe=(f=i.textureProperties)==null?void 0:f._MainTex,Q=xe!=null?{index:xe,extensions:Wn({},J)}:void 0,ce=(_=(g=i.floatProperties)==null?void 0:g._BumpScale)!=null?_:1,Ie=(m=i.textureProperties)==null?void 0:m._BumpMap,ve=Ie!=null?{index:Ie,scale:ce,extensions:Wn({},J)}:void 0,le=((b=(p=i.vectorProperties)==null?void 0:p._EmissionColor)!=null?b:[0,0,0,1]).map(Js),He=(E=i.textureProperties)==null?void 0:E._EmissionMap,D=He!=null?{index:He,extensions:Wn({},J)}:void 0,ee=((A=(v=i.vectorProperties)==null?void 0:v._ShadeColor)!=null?A:[.97,.81,.86,1]).map(Js),se=(R=i.textureProperties)==null?void 0:R._ShadeTexture,de=se!=null?{index:se,extensions:Wn({},J)}:void 0,K=(L=(C=i.floatProperties)==null?void 0:C._ShadeShift)!=null?L:0,Y=(M=(S=i.floatProperties)==null?void 0:S._ShadeToony)!=null?M:.9;Y=je.lerp(Y,1,.5+.5*K),K=-K-(1-Y);let me=(H=(P=i.floatProperties)==null?void 0:P._IndirectLightIntensity)!=null?H:.1,Be=me?1-me:void 0,it=(V=i.textureProperties)==null?void 0:V._SphereAdd,Ke=it!=null?[1,1,1]:void 0,xn=it!=null?{index:it}:void 0,ln=(Z=(z=i.floatProperties)==null?void 0:z._RimLightingMix)!=null?Z:0,rr=(G=i.textureProperties)==null?void 0:G._RimTexture,Yn=rr!=null?{index:rr,extensions:Wn({},J)}:void 0,or=((k=($=i.vectorProperties)==null?void 0:$._RimColor)!=null?k:[0,0,0,1]).map(Js),uo=(ie=(oe=i.floatProperties)==null?void 0:oe._RimFresnelPower)!=null?ie:1,fo=(Ve=(Te=i.floatProperties)==null?void 0:Te._RimLift)!=null?Ve:0,os=["none","worldCoordinates","screenCoordinates"][(nt=(ht=i.floatProperties)==null?void 0:ht._OutlineWidthMode)!=null?nt:0],as=(ae=(X=i.floatProperties)==null?void 0:X._OutlineWidth)!=null?ae:0;as=.01*as;let Ri=(ne=i.textureProperties)==null?void 0:ne._OutlineWidthTexture,po=Ri!=null?{index:Ri,extensions:Wn({},J)}:void 0,mo=((Pe=(Ce=i.vectorProperties)==null?void 0:Ce._OutlineColor)!=null?Pe:[0,0,0]).map(Js),bl=((mt=(Oe=i.floatProperties)==null?void 0:Oe._OutlineColorMode)!=null?mt:0)===1?(I=(Xe=i.floatProperties)==null?void 0:Xe._OutlineLightingMix)!=null?I:1:0,go=(st=i.textureProperties)==null?void 0:st._UvAnimMaskTexture,wl=go!=null?{index:go,extensions:Wn({},J)}:void 0,Al=(Ze=(we=i.floatProperties)==null?void 0:we._UvAnimScrollX)!=null?Ze:0,ls=(ut=(Se=i.floatProperties)==null?void 0:Se._UvAnimScrollY)!=null?ut:0;ls!=null&&(ls=-ls);let y=(ke=(ue=i.floatProperties)==null?void 0:ue._UvAnimRotation)!=null?ke:0,U={specVersion:"1.0",transparentWithZWrite:w,renderQueueOffsetNumber:x,shadeColorFactor:ee,shadeMultiplyTexture:de,shadingShiftFactor:K,shadingToonyFactor:Y,giEqualizationFactor:Be,matcapFactor:Ke,matcapTexture:xn,rimLightingMixFactor:ln,rimMultiplyTexture:Yn,parametricRimColorFactor:or,parametricRimFresnelPowerFactor:uo,parametricRimLiftFactor:fo,outlineWidthMode:os,outlineWidthFactor:as,outlineWidthMultiplyTexture:po,outlineColorFactor:mo,outlineLightingMixFactor:bl,uvAnimationMaskTexture:wl,uvAnimationScrollXSpeedFactor:Al,uvAnimationScrollYSpeedFactor:ls,uvAnimationRotationSpeedFactor:y};return kf(Wn({},e),{pbrMetallicRoughness:{baseColorFactor:_e,baseColorTexture:Q},normalTexture:ve,emissiveTexture:D,emissiveFactor:le,alphaMode:q,alphaCutoff:j,doubleSided:ye,extensions:{VRMC_materials_mtoon:U}})}_parseV0UnlitProperties(i,e){var t,n,s,r,o;let a=i.shader==="VRM/UnlitTransparentZWrite",l=i.shader==="VRM/UnlitTransparent"||a,c=this._v0ParseRenderQueue(i),h=i.shader==="VRM/UnlitCutout",u=l?"BLEND":h?"MASK":"OPAQUE",d=h?(n=(t=i.floatProperties)==null?void 0:t._Cutoff)!=null?n:.5:void 0,f=this._portTextureTransform(i),g=((r=(s=i.vectorProperties)==null?void 0:s._Color)!=null?r:[1,1,1,1]).map(Js),_=(o=i.textureProperties)==null?void 0:o._MainTex,m=_!=null?{index:_,extensions:Wn({},f)}:void 0,p={specVersion:"1.0",transparentWithZWrite:a,renderQueueOffsetNumber:c,shadeColorFactor:g,shadeMultiplyTexture:m};return kf(Wn({},e),{pbrMetallicRoughness:{baseColorFactor:g,baseColorTexture:m},alphaMode:u,alphaCutoff:d,extensions:{VRMC_materials_mtoon:p}})}_portTextureTransform(i){var e,t,n,s,r;let o=(e=i.vectorProperties)==null?void 0:e._MainTex;if(o==null)return{};let a=[(t=o?.[0])!=null?t:0,(n=o?.[1])!=null?n:0],l=[(s=o?.[2])!=null?s:1,(r=o?.[3])!=null?r:1];return a[1]=1-l[1]-a[1],{KHR_texture_transform:{offset:a,scale:l}}}_v0ParseRenderQueue(i){var e,t;let n=i.shader==="VRM/UnlitTransparentZWrite",s=((e=i.keywordMap)==null?void 0:e._ALPHABLEND_ON)!=null||i.shader==="VRM/UnlitTransparent"||n,r=((t=i.floatProperties)==null?void 0:t._ZWrite)===1||n,o=0;if(s){let a=i.renderQueue;a!=null&&(r?o=this._renderQueueMapTransparentZWrite.get(a):o=this._renderQueueMapTransparent.get(a))}return o}_populateRenderQueueMap(i){let e=new Set,t=new Set;i.forEach(n=>{var s,r;let o=n.shader==="VRM/UnlitTransparentZWrite",a=((s=n.keywordMap)==null?void 0:s._ALPHABLEND_ON)!=null||n.shader==="VRM/UnlitTransparent"||o,l=((r=n.floatProperties)==null?void 0:r._ZWrite)===1||o;if(a){let c=n.renderQueue;c!=null&&(l?t.add(c):e.add(c))}}),e.size>10&&console.warn(`VRMMaterialsV0CompatPlugin: This VRM uses ${e.size} render queues for Transparent materials while VRM 1.0 only supports up to 10 render queues. The model might not be rendered correctly.`),t.size>10&&console.warn(`VRMMaterialsV0CompatPlugin: This VRM uses ${t.size} render queues for TransparentZWrite materials while VRM 1.0 only supports up to 10 render queues. The model might not be rendered correctly.`),Array.from(e).sort().forEach((n,s)=>{let r=Math.min(Math.max(s-e.size+1,-9),0);this._renderQueueMapTransparent.set(n,r)}),Array.from(t).sort().forEach((n,s)=>{let r=Math.min(Math.max(s,0),9);this._renderQueueMapTransparentZWrite.set(n,r)})}},zf=(i,e,t)=>new Promise((n,s)=>{var r=l=>{try{a(t.next(l))}catch(c){s(c)}},o=l=>{try{a(t.throw(l))}catch(c){s(c)}},a=l=>l.done?n(l.value):Promise.resolve(l.value).then(r,o);a((t=t.apply(i,e)).next())}),Ai=new T,Uh=class extends xt{constructor(i){super(),this._attrPosition=new Fe(new Float32Array([0,0,0,0,0,0]),3),this._attrPosition.setUsage(Rc);let e=new Qe;e.setAttribute("position",this._attrPosition);let t=new Xt({color:16711935,depthTest:!1,depthWrite:!1});this._line=new ni(e,t),this.add(this._line),this.constraint=i}updateMatrixWorld(i){Ai.setFromMatrixPosition(this.constraint.destination.matrixWorld),this._attrPosition.setXYZ(0,Ai.x,Ai.y,Ai.z),this.constraint.source&&Ai.setFromMatrixPosition(this.constraint.source.matrixWorld),this._attrPosition.setXYZ(1,Ai.x,Ai.y,Ai.z),this._attrPosition.needsUpdate=!0,super.updateMatrixWorld(i)}};function Gf(i,e){return e.set(i.elements[12],i.elements[13],i.elements[14])}var Ty=new T,by=new T;function wy(i,e){return i.decompose(Ty,e,by),e}function xl(i){return i.invert?i.invert():i.inverse(),i}var Zh=class{constructor(i,e){this.destination=i,this.source=e,this.weight=1}},Ay=new T,Ry=new T,Cy=new T,Py=new Me,Iy=new Me,Ly=new Me,Dy=class extends Zh{get aimAxis(){return this._aimAxis}set aimAxis(i){this._aimAxis=i,this._v3AimAxis.set(i==="PositiveX"?1:i==="NegativeX"?-1:0,i==="PositiveY"?1:i==="NegativeY"?-1:0,i==="PositiveZ"?1:i==="NegativeZ"?-1:0)}get dependencies(){let i=new Set([this.source]);return this.destination.parent&&i.add(this.destination.parent),i}constructor(i,e){super(i,e),this._aimAxis="PositiveX",this._v3AimAxis=new T(1,0,0),this._dstRestQuat=new Me}setInitState(){this._dstRestQuat.copy(this.destination.quaternion)}update(){this.destination.updateWorldMatrix(!0,!1),this.source.updateWorldMatrix(!0,!1);let i=Py.identity(),e=Iy.identity();this.destination.parent&&(wy(this.destination.parent.matrixWorld,i),xl(e.copy(i)));let t=Ay.copy(this._v3AimAxis).applyQuaternion(this._dstRestQuat).applyQuaternion(i),n=Gf(this.source.matrixWorld,Ry).sub(Gf(this.destination.matrixWorld,Cy)).normalize(),s=Ly.setFromUnitVectors(t,n).premultiply(e).multiply(i).multiply(this._dstRestQuat);this.destination.quaternion.copy(this._dstRestQuat).slerp(s,this.weight)}};function Uy(i,e){let t=[i],n=i.parent;for(;n!==null;)t.unshift(n),n=n.parent;t.forEach(s=>{e(s)})}var Ny=class{constructor(){this._constraints=new Set,this._objectConstraintsMap=new Map}get constraints(){return this._constraints}addConstraint(i){this._constraints.add(i);let e=this._objectConstraintsMap.get(i.destination);e==null&&(e=new Set,this._objectConstraintsMap.set(i.destination,e)),e.add(i)}deleteConstraint(i){this._constraints.delete(i),this._objectConstraintsMap.get(i.destination).delete(i)}setInitState(){let i=new Set,e=new Set;for(let t of this._constraints)this._processConstraint(t,i,e,n=>n.setInitState())}update(){let i=new Set,e=new Set;for(let t of this._constraints)this._processConstraint(t,i,e,n=>n.update())}_processConstraint(i,e,t,n){if(t.has(i))return;if(e.has(i))throw new Error("VRMNodeConstraintManager: Circular dependency detected while updating constraints");e.add(i);let s=i.dependencies;for(let r of s)Uy(r,o=>{let a=this._objectConstraintsMap.get(o);if(a)for(let l of a)this._processConstraint(l,e,t,n)});n(i),t.add(i)}},Oy=new Me,Fy=new Me,By=class extends Zh{get dependencies(){return new Set([this.source])}constructor(i,e){super(i,e),this._dstRestQuat=new Me,this._invSrcRestQuat=new Me}setInitState(){this._dstRestQuat.copy(this.destination.quaternion),xl(this._invSrcRestQuat.copy(this.source.quaternion))}update(){let i=Oy.copy(this._invSrcRestQuat).multiply(this.source.quaternion),e=Fy.copy(this._dstRestQuat).multiply(i);this.destination.quaternion.copy(this._dstRestQuat).slerp(e,this.weight)}},Hy=new T,Vy=new Me,ky=new Me,zy=class extends Zh{get rollAxis(){return this._rollAxis}set rollAxis(i){this._rollAxis=i,this._v3RollAxis.set(i==="X"?1:0,i==="Y"?1:0,i==="Z"?1:0)}get dependencies(){return new Set([this.source])}constructor(i,e){super(i,e),this._rollAxis="X",this._v3RollAxis=new T(1,0,0),this._dstRestQuat=new Me,this._invDstRestQuat=new Me,this._invSrcRestQuatMulDstRestQuat=new Me}setInitState(){this._dstRestQuat.copy(this.destination.quaternion),xl(this._invDstRestQuat.copy(this._dstRestQuat)),xl(this._invSrcRestQuatMulDstRestQuat.copy(this.source.quaternion)).multiply(this._dstRestQuat)}update(){let i=Vy.copy(this._invDstRestQuat).multiply(this.source.quaternion).multiply(this._invSrcRestQuatMulDstRestQuat),e=Hy.copy(this._v3RollAxis).applyQuaternion(i),n=ky.setFromUnitVectors(e,this._v3RollAxis).premultiply(this._dstRestQuat).multiply(i);this.destination.quaternion.copy(this._dstRestQuat).slerp(n,this.weight)}},Gy=new Set(["1.0","1.0-beta"]),up=class oo{get name(){return oo.EXTENSION_NAME}constructor(e,t){this.parser=e,this.helperRoot=t?.helperRoot}afterRoot(e){return zf(this,null,function*(){e.userData.vrmNodeConstraintManager=yield this._import(e)})}_import(e){return zf(this,null,function*(){var t;let n=this.parser.json;if(!(((t=n.extensionsUsed)==null?void 0:t.indexOf(oo.EXTENSION_NAME))!==-1))return null;let r=new Ny,o=yield this.parser.getDependencies("node");return o.forEach((a,l)=>{var c;let h=n.nodes[l],u=(c=h?.extensions)==null?void 0:c[oo.EXTENSION_NAME];if(u==null)return;let d=u.specVersion;if(!Gy.has(d)){console.warn(`VRMNodeConstraintLoaderPlugin: Unknown ${oo.EXTENSION_NAME} specVersion "${d}"`);return}let f=u.constraint;if(f.roll!=null){let g=this._importRollConstraint(a,o,f.roll);r.addConstraint(g)}else if(f.aim!=null){let g=this._importAimConstraint(a,o,f.aim);r.addConstraint(g)}else if(f.rotation!=null){let g=this._importRotationConstraint(a,o,f.rotation);r.addConstraint(g)}}),e.scene.updateMatrixWorld(),r.setInitState(),r})}_importRollConstraint(e,t,n){let{source:s,rollAxis:r,weight:o}=n,a=t[s],l=new zy(e,a);if(r!=null&&(l.rollAxis=r),o!=null&&(l.weight=o),this.helperRoot){let c=new Uh(l);this.helperRoot.add(c)}return l}_importAimConstraint(e,t,n){let{source:s,aimAxis:r,weight:o}=n,a=t[s],l=new Dy(e,a);if(r!=null&&(l.aimAxis=r),o!=null&&(l.weight=o),this.helperRoot){let c=new Uh(l);this.helperRoot.add(c)}return l}_importRotationConstraint(e,t,n){let{source:s,weight:r}=n,o=t[s],a=new By(e,o);if(r!=null&&(a.weight=r),this.helperRoot){let l=new Uh(a);this.helperRoot.add(l)}return a}};up.EXTENSION_NAME="VRMC_node_constraint";var Wy=up,fl=(i,e,t)=>new Promise((n,s)=>{var r=l=>{try{a(t.next(l))}catch(c){s(c)}},o=l=>{try{a(t.throw(l))}catch(c){s(c)}},a=l=>l.done?n(l.value):Promise.resolve(l.value).then(r,o);a((t=t.apply(i,e)).next())}),jh=class{},Nh=new T,is=new T,dp=class extends jh{get type(){return"capsule"}constructor(i){var e,t,n,s;super(),this.offset=(e=i?.offset)!=null?e:new T(0,0,0),this.tail=(t=i?.tail)!=null?t:new T(0,0,0),this.radius=(n=i?.radius)!=null?n:0,this.inside=(s=i?.inside)!=null?s:!1}calculateCollision(i,e,t,n){Nh.setFromMatrixPosition(i),is.subVectors(this.tail,this.offset).applyMatrix4(i),is.sub(Nh);let s=is.lengthSq();n.copy(e).sub(Nh);let r=is.dot(n);r<=0||(s<=r||is.multiplyScalar(r/s),n.sub(is));let o=n.length(),a=this.inside?this.radius-t-o:o-t-this.radius;return a<0&&(n.multiplyScalar(1/o),this.inside&&n.negate()),a}},Oh=new T,Wf=new Ae,fp=class extends jh{get type(){return"plane"}constructor(i){var e,t;super(),this.offset=(e=i?.offset)!=null?e:new T(0,0,0),this.normal=(t=i?.normal)!=null?t:new T(0,0,1)}calculateCollision(i,e,t,n){n.setFromMatrixPosition(i),n.negate().add(e),Wf.getNormalMatrix(i),Oh.copy(this.normal).applyNormalMatrix(Wf).normalize();let s=n.dot(Oh)-t;return n.copy(Oh),s}},Xy=new T,pp=class extends jh{get type(){return"sphere"}constructor(i){var e,t,n;super(),this.offset=(e=i?.offset)!=null?e:new T(0,0,0),this.radius=(t=i?.radius)!=null?t:0,this.inside=(n=i?.inside)!=null?n:!1}calculateCollision(i,e,t,n){n.subVectors(e,Xy.setFromMatrixPosition(i));let s=n.length(),r=this.inside?this.radius-t-s:s-t-this.radius;return r<0&&(n.multiplyScalar(1/s),this.inside&&n.negate()),r}},Xn=new T,qy=class extends Qe{constructor(i){super(),this.worldScale=1,this._currentRadius=0,this._currentOffset=new T,this._currentTail=new T,this._shape=i,this._attrPos=new Fe(new Float32Array(396),3),this.setAttribute("position",this._attrPos),this._attrIndex=new Fe(new Uint16Array(264),1),this.setIndex(this._attrIndex),this._buildIndex(),this.update()}update(){let i=!1,e=this._shape.radius/this.worldScale;this._currentRadius!==e&&(this._currentRadius=e,i=!0),this._currentOffset.equals(this._shape.offset)||(this._currentOffset.copy(this._shape.offset),i=!0);let t=Xn.copy(this._shape.tail).divideScalar(this.worldScale);this._currentTail.distanceToSquared(t)>1e-10&&(this._currentTail.copy(t),i=!0),i&&this._buildPosition()}_buildPosition(){Xn.copy(this._currentTail).sub(this._currentOffset);let i=Xn.length()/this._currentRadius;for(let n=0;n<=16;n++){let s=n/16*Math.PI;this._attrPos.setXYZ(n,-Math.sin(s),-Math.cos(s),0),this._attrPos.setXYZ(17+n,i+Math.sin(s),Math.cos(s),0),this._attrPos.setXYZ(34+n,-Math.sin(s),0,-Math.cos(s)),this._attrPos.setXYZ(51+n,i+Math.sin(s),0,Math.cos(s))}for(let n=0;n<32;n++){let s=n/16*Math.PI;this._attrPos.setXYZ(68+n,0,Math.sin(s),Math.cos(s)),this._attrPos.setXYZ(100+n,i,Math.sin(s),Math.cos(s))}let e=Math.atan2(Xn.y,Math.sqrt(Xn.x*Xn.x+Xn.z*Xn.z)),t=-Math.atan2(Xn.z,Xn.x);this.rotateZ(e),this.rotateY(t),this.scale(this._currentRadius,this._currentRadius,this._currentRadius),this.translate(this._currentOffset.x,this._currentOffset.y,this._currentOffset.z),this._attrPos.needsUpdate=!0}_buildIndex(){for(let i=0;i<34;i++){let e=(i+1)%34;this._attrIndex.setXY(i*2,i,e),this._attrIndex.setXY(68+i*2,34+i,34+e)}for(let i=0;i<32;i++){let e=(i+1)%32;this._attrIndex.setXY(136+i*2,68+i,68+e),this._attrIndex.setXY(200+i*2,100+i,100+e)}this._attrIndex.needsUpdate=!0}},Yy=class extends Qe{constructor(i){super(),this.worldScale=1,this._currentOffset=new T,this._currentNormal=new T,this._shape=i,this._attrPos=new Fe(new Float32Array(6*3),3),this.setAttribute("position",this._attrPos),this._attrIndex=new Fe(new Uint16Array(10),1),this.setIndex(this._attrIndex),this._buildIndex(),this.update()}update(){let i=!1;this._currentOffset.equals(this._shape.offset)||(this._currentOffset.copy(this._shape.offset),i=!0),this._currentNormal.equals(this._shape.normal)||(this._currentNormal.copy(this._shape.normal),i=!0),i&&this._buildPosition()}_buildPosition(){this._attrPos.setXYZ(0,-.5,-.5,0),this._attrPos.setXYZ(1,.5,-.5,0),this._attrPos.setXYZ(2,.5,.5,0),this._attrPos.setXYZ(3,-.5,.5,0),this._attrPos.setXYZ(4,0,0,0),this._attrPos.setXYZ(5,0,0,.25),this.translate(this._currentOffset.x,this._currentOffset.y,this._currentOffset.z),this.lookAt(this._currentNormal),this._attrPos.needsUpdate=!0}_buildIndex(){this._attrIndex.setXY(0,0,1),this._attrIndex.setXY(2,1,2),this._attrIndex.setXY(4,2,3),this._attrIndex.setXY(6,3,0),this._attrIndex.setXY(8,4,5),this._attrIndex.needsUpdate=!0}},Zy=class extends Qe{constructor(i){super(),this.worldScale=1,this._currentRadius=0,this._currentOffset=new T,this._shape=i,this._attrPos=new Fe(new Float32Array(32*3*3),3),this.setAttribute("position",this._attrPos),this._attrIndex=new Fe(new Uint16Array(64*3),1),this.setIndex(this._attrIndex),this._buildIndex(),this.update()}update(){let i=!1,e=this._shape.radius/this.worldScale;this._currentRadius!==e&&(this._currentRadius=e,i=!0),this._currentOffset.equals(this._shape.offset)||(this._currentOffset.copy(this._shape.offset),i=!0),i&&this._buildPosition()}_buildPosition(){for(let i=0;i<32;i++){let e=i/16*Math.PI;this._attrPos.setXYZ(i,Math.cos(e),Math.sin(e),0),this._attrPos.setXYZ(32+i,0,Math.cos(e),Math.sin(e)),this._attrPos.setXYZ(64+i,Math.sin(e),0,Math.cos(e))}this.scale(this._currentRadius,this._currentRadius,this._currentRadius),this.translate(this._currentOffset.x,this._currentOffset.y,this._currentOffset.z),this._attrPos.needsUpdate=!0}_buildIndex(){for(let i=0;i<32;i++){let e=(i+1)%32;this._attrIndex.setXY(i*2,i,e),this._attrIndex.setXY(64+i*2,32+i,32+e),this._attrIndex.setXY(128+i*2,64+i,64+e)}this._attrIndex.needsUpdate=!0}},jy=new T,Fh=class extends xt{constructor(i){if(super(),this.matrixAutoUpdate=!1,this.collider=i,this.collider.shape instanceof pp)this._geometry=new Zy(this.collider.shape);else if(this.collider.shape instanceof dp)this._geometry=new qy(this.collider.shape);else if(this.collider.shape instanceof fp)this._geometry=new Yy(this.collider.shape);else throw new Error("VRMSpringBoneColliderHelper: Unknown collider shape type detected");let e=new Xt({color:16711935,depthTest:!1,depthWrite:!1});this._line=new fn(this._geometry,e),this.add(this._line)}dispose(){this._geometry.dispose()}updateMatrixWorld(i){this.collider.updateWorldMatrix(!0,!1),this.matrix.copy(this.collider.matrixWorld);let e=this.matrix.elements;this._geometry.worldScale=jy.set(e[0],e[1],e[2]).length(),this._geometry.update(),super.updateMatrixWorld(i)}},Ky=class extends Qe{constructor(i){super(),this.worldScale=1,this._currentRadius=0,this._currentTail=new T,this._springBone=i,this._attrPos=new Fe(new Float32Array(294),3),this.setAttribute("position",this._attrPos),this._attrIndex=new Fe(new Uint16Array(194),1),this.setIndex(this._attrIndex),this._buildIndex(),this.update()}update(){let i=!1,e=this._springBone.settings.hitRadius/this.worldScale;this._currentRadius!==e&&(this._currentRadius=e,i=!0),this._currentTail.equals(this._springBone.initialLocalChildPosition)||(this._currentTail.copy(this._springBone.initialLocalChildPosition),i=!0),i&&this._buildPosition()}_buildPosition(){for(let i=0;i<32;i++){let e=i/16*Math.PI;this._attrPos.setXYZ(i,Math.cos(e),Math.sin(e),0),this._attrPos.setXYZ(32+i,0,Math.cos(e),Math.sin(e)),this._attrPos.setXYZ(64+i,Math.sin(e),0,Math.cos(e))}this.scale(this._currentRadius,this._currentRadius,this._currentRadius),this.translate(this._currentTail.x,this._currentTail.y,this._currentTail.z),this._attrPos.setXYZ(96,0,0,0),this._attrPos.setXYZ(97,this._currentTail.x,this._currentTail.y,this._currentTail.z),this._attrPos.needsUpdate=!0}_buildIndex(){for(let i=0;i<32;i++){let e=(i+1)%32;this._attrIndex.setXY(i*2,i,e),this._attrIndex.setXY(64+i*2,32+i,32+e),this._attrIndex.setXY(128+i*2,64+i,64+e)}this._attrIndex.setXY(192,96,97),this._attrIndex.needsUpdate=!0}},$y=new T,Jy=class extends xt{constructor(i){super(),this.matrixAutoUpdate=!1,this.springBone=i,this._geometry=new Ky(this.springBone);let e=new Xt({color:16776960,depthTest:!1,depthWrite:!1});this._line=new fn(this._geometry,e),this.add(this._line)}dispose(){this._geometry.dispose()}updateMatrixWorld(i){this.springBone.bone.updateWorldMatrix(!0,!1),this.matrix.copy(this.springBone.bone.matrixWorld);let e=this.matrix.elements;this._geometry.worldScale=$y.set(e[0],e[1],e[2]).length(),this._geometry.update(),super.updateMatrixWorld(i)}},Bh=class extends tt{constructor(i){super(),this.colliderMatrix=new Ee,this.shape=i}updateWorldMatrix(i,e){super.updateWorldMatrix(i,e),Qy(this.colliderMatrix,this.matrixWorld,this.shape.offset)}};function Qy(i,e,t){let n=e.elements;i.copy(e),t&&(i.elements[12]=n[0]*t.x+n[4]*t.y+n[8]*t.z+n[12],i.elements[13]=n[1]*t.x+n[5]*t.y+n[9]*t.z+n[13],i.elements[14]=n[2]*t.x+n[6]*t.y+n[10]*t.z+n[14])}var eM=new Ee;function tM(i){return i.invert?i.invert():i.getInverse(eM.copy(i)),i}var nM=class{constructor(i){this._inverseCache=new Ee,this._shouldUpdateInverse=!0,this.matrix=i;let e={set:(t,n,s)=>(this._shouldUpdateInverse=!0,t[n]=s,!0)};this._originalElements=i.elements,i.elements=new Proxy(i.elements,e)}get inverse(){return this._shouldUpdateInverse&&(tM(this._inverseCache.copy(this.matrix)),this._shouldUpdateInverse=!1),this._inverseCache}revert(){this.matrix.elements=this._originalElements}},Hh=new Ee,Qs=new T,io=new T,so=new T,ro=new T,iM=new Ee,sM=class{constructor(i,e,t={},n=[]){this._currentTail=new T,this._prevTail=new T,this._boneAxis=new T,this._worldSpaceBoneLength=0,this._center=null,this._initialLocalMatrix=new Ee,this._initialLocalRotation=new Me,this._initialLocalChildPosition=new T;var s,r,o,a,l,c;this.bone=i,this.bone.matrixAutoUpdate=!1,this.child=e,this.settings={hitRadius:(s=t.hitRadius)!=null?s:0,stiffness:(r=t.stiffness)!=null?r:1,gravityPower:(o=t.gravityPower)!=null?o:0,gravityDir:(l=(a=t.gravityDir)==null?void 0:a.clone())!=null?l:new T(0,-1,0),dragForce:(c=t.dragForce)!=null?c:.4},this.colliderGroups=n}get dependencies(){let i=new Set,e=this.bone.parent;e&&i.add(e);for(let t=0;t<this.colliderGroups.length;t++)for(let n=0;n<this.colliderGroups[t].colliders.length;n++)i.add(this.colliderGroups[t].colliders[n]);return i}get center(){return this._center}set center(i){var e;(e=this._center)!=null&&e.userData.inverseCacheProxy&&(this._center.userData.inverseCacheProxy.revert(),delete this._center.userData.inverseCacheProxy),this._center=i,this._center&&(this._center.userData.inverseCacheProxy||(this._center.userData.inverseCacheProxy=new nM(this._center.matrixWorld)))}get initialLocalChildPosition(){return this._initialLocalChildPosition}get _parentMatrixWorld(){return this.bone.parent?this.bone.parent.matrixWorld:Hh}setInitState(){this._initialLocalMatrix.copy(this.bone.matrix),this._initialLocalRotation.copy(this.bone.quaternion),this.child?this._initialLocalChildPosition.copy(this.child.position):this._initialLocalChildPosition.copy(this.bone.position).normalize().multiplyScalar(.07);let i=this._getMatrixWorldToCenter();this.bone.localToWorld(this._currentTail.copy(this._initialLocalChildPosition)).applyMatrix4(i),this._prevTail.copy(this._currentTail),this._boneAxis.copy(this._initialLocalChildPosition).normalize()}reset(){this.bone.quaternion.copy(this._initialLocalRotation),this.bone.updateMatrix(),this.bone.matrixWorld.multiplyMatrices(this._parentMatrixWorld,this.bone.matrix);let i=this._getMatrixWorldToCenter();this.bone.localToWorld(this._currentTail.copy(this._initialLocalChildPosition)).applyMatrix4(i),this._prevTail.copy(this._currentTail)}update(i){if(i<=0)return;this._calcWorldSpaceBoneLength();let e=io.copy(this._boneAxis).transformDirection(this._initialLocalMatrix).transformDirection(this._parentMatrixWorld);ro.copy(this._currentTail).add(Qs.subVectors(this._currentTail,this._prevTail).multiplyScalar(1-this.settings.dragForce)).applyMatrix4(this._getMatrixCenterToWorld()).addScaledVector(e,this.settings.stiffness*i).addScaledVector(this.settings.gravityDir,this.settings.gravityPower*i),so.setFromMatrixPosition(this.bone.matrixWorld),ro.sub(so).normalize().multiplyScalar(this._worldSpaceBoneLength).add(so),this._collision(ro),this._prevTail.copy(this._currentTail),this._currentTail.copy(ro).applyMatrix4(this._getMatrixWorldToCenter());let t=iM.multiplyMatrices(this._parentMatrixWorld,this._initialLocalMatrix).invert();this.bone.quaternion.setFromUnitVectors(this._boneAxis,Qs.copy(ro).applyMatrix4(t).normalize()).premultiply(this._initialLocalRotation),this.bone.updateMatrix(),this.bone.matrixWorld.multiplyMatrices(this._parentMatrixWorld,this.bone.matrix)}_collision(i){for(let e=0;e<this.colliderGroups.length;e++)for(let t=0;t<this.colliderGroups[e].colliders.length;t++){let n=this.colliderGroups[e].colliders[t],s=n.shape.calculateCollision(n.colliderMatrix,i,this.settings.hitRadius,Qs);if(s<0){i.addScaledVector(Qs,-s),i.sub(so);let r=i.length();i.multiplyScalar(this._worldSpaceBoneLength/r).add(so)}}}_calcWorldSpaceBoneLength(){Qs.setFromMatrixPosition(this.bone.matrixWorld),this.child?io.setFromMatrixPosition(this.child.matrixWorld):(io.copy(this._initialLocalChildPosition),io.applyMatrix4(this.bone.matrixWorld)),this._worldSpaceBoneLength=Qs.sub(io).length()}_getMatrixCenterToWorld(){return this._center?this._center.matrixWorld:Hh}_getMatrixWorldToCenter(){return this._center?this._center.userData.inverseCacheProxy.inverse:Hh}};function rM(i,e){let t=[],n=i;for(;n!==null;)t.unshift(n),n=n.parent;t.forEach(s=>{e(s)})}function qh(i,e){i.children.forEach(t=>{e(t)||qh(t,e)})}function oM(i){var e;let t=new Map;for(let n of i){let s=n;do{let r=((e=t.get(s))!=null?e:0)+1;if(r===i.size)return s;t.set(s,r),s=s.parent}while(s!==null)}return null}var Xf=class{constructor(){this._joints=new Set,this._sortedJoints=[],this._hasWarnedCircularDependency=!1,this._ancestors=[],this._objectSpringBonesMap=new Map,this._isSortedJointsDirty=!1,this._relevantChildrenUpdated=this._relevantChildrenUpdated.bind(this)}get joints(){return this._joints}get springBones(){return console.warn("VRMSpringBoneManager: springBones is deprecated. use joints instead."),this._joints}get colliderGroups(){let i=new Set;return this._joints.forEach(e=>{e.colliderGroups.forEach(t=>{i.add(t)})}),Array.from(i)}get colliders(){let i=new Set;return this.colliderGroups.forEach(e=>{e.colliders.forEach(t=>{i.add(t)})}),Array.from(i)}addJoint(i){this._joints.add(i);let e=this._objectSpringBonesMap.get(i.bone);e==null&&(e=new Set,this._objectSpringBonesMap.set(i.bone,e)),e.add(i),this._isSortedJointsDirty=!0}addSpringBone(i){console.warn("VRMSpringBoneManager: addSpringBone() is deprecated. use addJoint() instead."),this.addJoint(i)}deleteJoint(i){this._joints.delete(i),this._objectSpringBonesMap.get(i.bone).delete(i),this._isSortedJointsDirty=!0}deleteSpringBone(i){console.warn("VRMSpringBoneManager: deleteSpringBone() is deprecated. use deleteJoint() instead."),this.deleteJoint(i)}setInitState(){this._sortJoints();for(let i=0;i<this._sortedJoints.length;i++){let e=this._sortedJoints[i];e.bone.updateMatrix(),e.bone.updateWorldMatrix(!1,!1),e.setInitState()}}reset(){this._sortJoints();for(let i=0;i<this._sortedJoints.length;i++){let e=this._sortedJoints[i];e.bone.updateMatrix(),e.bone.updateWorldMatrix(!1,!1),e.reset()}}update(i){this._sortJoints();for(let e=0;e<this._ancestors.length;e++)this._ancestors[e].updateWorldMatrix(e===0,!1);for(let e=0;e<this._sortedJoints.length;e++){let t=this._sortedJoints[e];t.bone.updateMatrix(),t.bone.updateWorldMatrix(!1,!1),t.update(i),qh(t.bone,this._relevantChildrenUpdated)}}_sortJoints(){if(!this._isSortedJointsDirty)return;let i=[],e=new Set,t=new Set,n=new Set;for(let r of this._joints)this._insertJointSort(r,e,t,i,n);this._sortedJoints=i;let s=oM(n);this._ancestors=[],s&&(this._ancestors.push(s),qh(s,r=>{var o,a;return((a=(o=this._objectSpringBonesMap.get(r))==null?void 0:o.size)!=null?a:0)>0?!0:(this._ancestors.push(r),!1)})),this._isSortedJointsDirty=!1}_insertJointSort(i,e,t,n,s){if(t.has(i))return;if(e.has(i)){this._hasWarnedCircularDependency||(console.warn("VRMSpringBoneManager: Circular dependency detected"),this._hasWarnedCircularDependency=!0);return}e.add(i);let r=i.dependencies;for(let o of r){let a=!1,l=null;rM(o,c=>{let h=this._objectSpringBonesMap.get(c);if(h)for(let u of h)a=!0,this._insertJointSort(u,e,t,n,s);else a||(l=c)}),l&&s.add(l)}n.push(i),t.add(i)}_relevantChildrenUpdated(i){var e,t;return((t=(e=this._objectSpringBonesMap.get(i))==null?void 0:e.size)!=null?t:0)>0?!0:(i.updateWorldMatrix(!1,!1),!1)}},qf="VRMC_springBone_extended_collider",aM=new Set(["1.0","1.0-beta"]),lM=new Set(["1.0"]),mp=class tr{get name(){return tr.EXTENSION_NAME}constructor(e,t){var n;this.parser=e,this.jointHelperRoot=t?.jointHelperRoot,this.colliderHelperRoot=t?.colliderHelperRoot,this.useExtendedColliders=(n=t?.useExtendedColliders)!=null?n:!0}afterRoot(e){return fl(this,null,function*(){e.userData.vrmSpringBoneManager=yield this._import(e)})}_import(e){return fl(this,null,function*(){let t=yield this._v1Import(e);if(t!=null)return t;let n=yield this._v0Import(e);return n??null})}_v1Import(e){return fl(this,null,function*(){var t,n,s,r,o;let a=e.parser.json;if(!(((t=a.extensionsUsed)==null?void 0:t.indexOf(tr.EXTENSION_NAME))!==-1))return null;let c=new Xf,h=yield e.parser.getDependencies("node"),u=(n=a.extensions)==null?void 0:n[tr.EXTENSION_NAME];if(!u)return null;let d=u.specVersion;if(!aM.has(d))return console.warn(`VRMSpringBoneLoaderPlugin: Unknown ${tr.EXTENSION_NAME} specVersion "${d}"`),null;let f=(s=u.colliders)==null?void 0:s.map((_,m)=>{var p,b,E,v,A,R,C,L,S,M,P,H,V,z,Z;let G=h[_.node];if(G==null)return console.warn(`VRMSpringBoneLoaderPlugin: The collider #${m} attempted to use the node #${_.node} but not found`),null;let $=_.shape,k=(p=_.extensions)==null?void 0:p[qf];if(this.useExtendedColliders&&k!=null){let oe=k.specVersion;if(!lM.has(oe))console.warn(`VRMSpringBoneLoaderPlugin: Unknown ${qf} specVersion "${oe}". Fallbacking to the ${tr.EXTENSION_NAME} definition`);else{let ie=k.shape;if(ie.sphere)return this._importSphereCollider(G,{offset:new T().fromArray((b=ie.sphere.offset)!=null?b:[0,0,0]),radius:(E=ie.sphere.radius)!=null?E:0,inside:(v=ie.sphere.inside)!=null?v:!1});if(ie.capsule)return this._importCapsuleCollider(G,{offset:new T().fromArray((A=ie.capsule.offset)!=null?A:[0,0,0]),radius:(R=ie.capsule.radius)!=null?R:0,tail:new T().fromArray((C=ie.capsule.tail)!=null?C:[0,0,0]),inside:(L=ie.capsule.inside)!=null?L:!1});if(ie.plane)return this._importPlaneCollider(G,{offset:new T().fromArray((S=ie.plane.offset)!=null?S:[0,0,0]),normal:new T().fromArray((M=ie.plane.normal)!=null?M:[0,0,1])})}}if($.sphere)return this._importSphereCollider(G,{offset:new T().fromArray((P=$.sphere.offset)!=null?P:[0,0,0]),radius:(H=$.sphere.radius)!=null?H:0,inside:!1});if($.capsule)return this._importCapsuleCollider(G,{offset:new T().fromArray((V=$.capsule.offset)!=null?V:[0,0,0]),radius:(z=$.capsule.radius)!=null?z:0,tail:new T().fromArray((Z=$.capsule.tail)!=null?Z:[0,0,0]),inside:!1});throw new Error(`VRMSpringBoneLoaderPlugin: The collider #${m} has no valid shape`)}),g=(r=u.colliderGroups)==null?void 0:r.map((_,m)=>{var p;return{colliders:((p=_.colliders)!=null?p:[]).flatMap(E=>{let v=f?.[E];return v??(console.warn(`VRMSpringBoneLoaderPlugin: The colliderGroup #${m} attempted to use a collider #${E} but not found`),[])}),name:_.name}});return(o=u.springs)==null||o.forEach((_,m)=>{var p;let b=_.joints,E=(p=_.colliderGroups)==null?void 0:p.map(R=>{let C=g?.[R];if(C==null)throw new Error(`VRMSpringBoneLoaderPlugin: The spring #${m} attempted to use a colliderGroup ${R} but not found`);return C}),v=_.center!=null?h[_.center]:void 0,A;b.forEach(R=>{if(A){let C=A.node,L=h[C],S=R.node,M=h[S],P={hitRadius:A.hitRadius,dragForce:A.dragForce,gravityPower:A.gravityPower,stiffness:A.stiffness,gravityDir:A.gravityDir!=null?new T().fromArray(A.gravityDir):void 0},H=this._importJoint(L,M,P,E);v&&(H.center=v),c.addJoint(H)}A=R})}),c.setInitState(),c})}_v0Import(e){return fl(this,null,function*(){var t,n,s;let r=e.parser.json;if(!(((t=r.extensionsUsed)==null?void 0:t.indexOf("VRM"))!==-1))return null;let a=(n=r.extensions)==null?void 0:n.VRM,l=a?.secondaryAnimation;if(!l)return null;let c=l?.boneGroups;if(!c)return null;let h=new Xf,u=yield e.parser.getDependencies("node"),d=(s=l.colliderGroups)==null?void 0:s.map(f=>{var g;let _=u[f.node];return{colliders:((g=f.colliders)!=null?g:[]).map((p,b)=>{var E,v,A;let R=new T(0,0,0);return p.offset&&R.set((E=p.offset.x)!=null?E:0,(v=p.offset.y)!=null?v:0,p.offset.z?-p.offset.z:0),this._importSphereCollider(_,{offset:R,radius:(A=p.radius)!=null?A:0,inside:!1})})}});return c?.forEach((f,g)=>{let _=f.bones;_&&_.forEach(m=>{var p,b,E,v;let A=u[m],R=new T;f.gravityDir?R.set((p=f.gravityDir.x)!=null?p:0,(b=f.gravityDir.y)!=null?b:0,(E=f.gravityDir.z)!=null?E:0):R.set(0,-1,0);let C=f.center!=null?u[f.center]:void 0,L={hitRadius:f.hitRadius,dragForce:f.dragForce,gravityPower:f.gravityPower,stiffness:f.stiffiness,gravityDir:R},S=(v=f.colliderGroups)==null?void 0:v.map(M=>{let P=d?.[M];if(P==null)throw new Error(`VRMSpringBoneLoaderPlugin: The spring #${g} attempted to use a colliderGroup ${M} but not found`);return P});A.traverse(M=>{var P;let H=(P=M.children[0])!=null?P:null,V=this._importJoint(M,H,L,S);C&&(V.center=C),h.addJoint(V)})})}),e.scene.updateMatrixWorld(),h.setInitState(),h})}_importJoint(e,t,n,s){let r=new sM(e,t,n,s);if(this.jointHelperRoot){let o=new Jy(r);this.jointHelperRoot.add(o),o.renderOrder=this.jointHelperRoot.renderOrder}return r}_importSphereCollider(e,t){let n=new pp(t),s=new Bh(n);if(e.add(s),this.colliderHelperRoot){let r=new Fh(s);this.colliderHelperRoot.add(r),r.renderOrder=this.colliderHelperRoot.renderOrder}return s}_importCapsuleCollider(e,t){let n=new dp(t),s=new Bh(n);if(e.add(s),this.colliderHelperRoot){let r=new Fh(s);this.colliderHelperRoot.add(r),r.renderOrder=this.colliderHelperRoot.renderOrder}return s}_importPlaneCollider(e,t){let n=new fp(t),s=new Bh(n);if(e.add(s),this.colliderHelperRoot){let r=new Fh(s);this.colliderHelperRoot.add(r),r.renderOrder=this.colliderHelperRoot.renderOrder}return s}};mp.EXTENSION_NAME="VRMC_springBone";var cM=mp,gp=class{get name(){return"VRMLoaderPlugin"}constructor(i,e){var t,n,s,r,o,a,l,c,h,u;this.parser=i;let d=e?.helperRoot,f=e?.autoUpdateHumanBones;this.expressionPlugin=(t=e?.expressionPlugin)!=null?t:new w0(i),this.firstPersonPlugin=(n=e?.firstPersonPlugin)!=null?n:new R0(i),this.humanoidPlugin=(s=e?.humanoidPlugin)!=null?s:new N0(i,{helperRoot:d,autoUpdateHumanBones:f}),this.lookAtPlugin=(r=e?.lookAtPlugin)!=null?r:new K0(i,{helperRoot:d}),this.metaPlugin=(o=e?.metaPlugin)!=null?o:new Q0(i),this.mtoonMaterialPlugin=(a=e?.mtoonMaterialPlugin)!=null?a:new py(i),this.materialsHDREmissiveMultiplierPlugin=(l=e?.materialsHDREmissiveMultiplierPlugin)!=null?l:new gy(i),this.materialsV0CompatPlugin=(c=e?.materialsV0CompatPlugin)!=null?c:new Ey(i),this.springBonePlugin=(h=e?.springBonePlugin)!=null?h:new cM(i,{colliderHelperRoot:d,jointHelperRoot:d}),this.nodeConstraintPlugin=(u=e?.nodeConstraintPlugin)!=null?u:new Wy(i,{helperRoot:d})}beforeRoot(){return hl(this,null,function*(){yield this.materialsV0CompatPlugin.beforeRoot(),yield this.mtoonMaterialPlugin.beforeRoot()})}loadMesh(i){return hl(this,null,function*(){return yield this.mtoonMaterialPlugin.loadMesh(i)})}getMaterialType(i){let e=this.mtoonMaterialPlugin.getMaterialType(i);return e??null}extendMaterialParams(i,e){return hl(this,null,function*(){yield this.materialsHDREmissiveMultiplierPlugin.extendMaterialParams(i,e),yield this.mtoonMaterialPlugin.extendMaterialParams(i,e)})}afterRoot(i){return hl(this,null,function*(){yield this.metaPlugin.afterRoot(i),yield this.humanoidPlugin.afterRoot(i),yield this.expressionPlugin.afterRoot(i),yield this.lookAtPlugin.afterRoot(i),yield this.firstPersonPlugin.afterRoot(i),yield this.springBonePlugin.afterRoot(i),yield this.nodeConstraintPlugin.afterRoot(i),yield this.mtoonMaterialPlugin.afterRoot(i);let e=i.userData.vrmMeta,t=i.userData.vrmHumanoid;if(e&&t){let n=new ty({scene:i.scene,expressionManager:i.userData.vrmExpressionManager,firstPerson:i.userData.vrmFirstPerson,humanoid:t,lookAt:i.userData.vrmLookAt,meta:e,materials:i.userData.vrmMToonMaterials,springBoneManager:i.userData.vrmSpringBoneManager,nodeConstraintManager:i.userData.vrmNodeConstraintManager});i.userData.vrm=n}})}};function hM(i){let e=new Set;return i.traverse(t=>{if(!t.isMesh)return;let n=t;e.add(n)}),e}function Yf(i,e,t){if(e.size===1){let o=e.values().next().value;if(o.weight===1)return i[o.index]}let n=new Float32Array(i[0].count*3),s=0;if(t)s=1;else for(let o of e)s+=o.weight;for(let o of e){let a=i[o.index],l=o.weight/s;for(let c=0;c<a.count;c++)n[c*3+0]+=a.getX(c)*l,n[c*3+1]+=a.getY(c)*l,n[c*3+2]+=a.getZ(c)*l}return new Fe(n,3)}function uM(i){var e;let t=hM(i.scene),n=new Map,s=(e=i.expressionManager)==null?void 0:e.expressionMap;if(s!=null)for(let[r,o]of Object.entries(s)){let a=new Set;for(let l of o.binds)if(l instanceof _l){if(l.weight!==0)for(let c of l.primitives){let h=n.get(c);h==null&&(h=new Map,n.set(c,h));let u=h.get(r);u==null&&(u=new Set,h.set(r,u)),u.add(l)}a.add(l)}for(let l of a)o.deleteBind(l)}for(let r of t){let o=n.get(r);if(o==null)continue;let a=r.geometry.morphAttributes;r.geometry.morphAttributes={};let l=r.geometry.clone();r.geometry=l;let c=l.morphTargetsRelative,h=a.position!=null,u=a.normal!=null,d={},f={},g=[];if(h||u){h&&(d.position=[]),u&&(d.normal=[]);let _=0;for(let[m,p]of o)h&&(d.position[_]=Yf(a.position,p,c)),u&&(d.normal[_]=Yf(a.normal,p,c)),s?.[m].addBind(new _l({index:_,weight:1,primitives:[r]})),f[m]=_,g.push(0),_++}l.morphAttributes=d,r.morphTargetDictionary=f,r.morphTargetInfluences=g}}function vl(i,e,t){if(i.getComponent)return i.getComponent(e,t);{let n=i.array[e*i.itemSize+t];return i.normalized&&(n=je.denormalize(n,i.array)),n}}function _p(i,e,t,n){i.setComponent?i.setComponent(e,t,n):(i.normalized&&(n=je.normalize(n,i.array)),i.array[e*i.itemSize+t]=n)}function dM(i){var e;let t=fM(i),n=new Set;for(let u of t)n.has(u.geometry)&&(u.geometry=vM(u.geometry)),n.add(u.geometry);let s=new Map;for(let u of n){let d=u.getAttribute("skinIndex"),f=(e=s.get(d))!=null?e:new Map;s.set(d,f);let g=u.getAttribute("skinWeight"),_=pM(d,g);f.set(g,_)}let r=new Map;for(let u of t){let d=mM(u,s);r.set(u,d)}let o=[];for(let[u,d]of r){let f=!1;for(let g of o)if(gM(d,g.boneInverseMap)){f=!0,g.meshes.add(u);for(let[m,p]of d)g.boneInverseMap.set(m,p);break}f||o.push({boneInverseMap:d,meshes:new Set([u])})}let a=new Map,l=new Vh,c=new Vh,h=new Vh;for(let u of o){let{boneInverseMap:d,meshes:f}=u,g=Array.from(d.keys()),_=Array.from(d.values()),m=new wn(g,_),p=c.getOrCreate(m);for(let b of f){let E=b.geometry.getAttribute("skinIndex"),v=l.getOrCreate(E),A=b.skeleton.bones,R=A.map(S=>h.getOrCreate(S)).join(","),C=`${v};${p};${R}`,L=a.get(C);L==null&&(L=E.clone(),_M(L,A,g),a.set(C,L)),b.geometry.setAttribute("skinIndex",L)}for(let b of f)b.bind(m,new Ee)}}function fM(i){let e=new Set;return i.traverse(t=>{if(!t.isSkinnedMesh)return;let n=t;e.add(n)}),e}function pM(i,e){let t=new Set;for(let n=0;n<i.count;n++)for(let s=0;s<i.itemSize;s++){let r=vl(i,n,s);vl(e,n,s)!==0&&t.add(r)}return t}function mM(i,e){let t=new Map,n=i.skeleton,s=i.geometry,r=s.getAttribute("skinIndex"),o=s.getAttribute("skinWeight"),a=e.get(r),l=a?.get(o);if(!l)throw new Error("Unreachable. attributeUsedIndexSetMap does not know the skin index attribute or the skin weight attribute.");for(let c of l)t.set(n.bones[c],n.boneInverses[c]);return t}function gM(i,e){for(let[t,n]of i.entries()){let s=e.get(t);if(s!=null&&!xM(n,s))return!1}return!0}function _M(i,e,t){let n=new Map;for(let r of e)n.set(r,n.size);let s=new Map;for(let[r,o]of t.entries()){let a=n.get(o);s.set(a,r)}for(let r=0;r<i.count;r++)for(let o=0;o<i.itemSize;o++){let a=vl(i,r,o),l=s.get(a);_p(i,r,o,l)}i.needsUpdate=!0}function xM(i,e,t){if(t=t||1e-4,i.elements.length!=e.elements.length)return!1;for(let n=0,s=i.elements.length;n<s;n++)if(Math.abs(i.elements[n]-e.elements[n])>t)return!1;return!0}var Vh=class{constructor(){this._objectIndexMap=new Map,this._index=0}get(i){return this._objectIndexMap.get(i)}getOrCreate(i){let e=this._objectIndexMap.get(i);return e==null&&(e=this._index,this._objectIndexMap.set(i,e),this._index++),e}};function vM(i){var e,t,n,s;let r=new Qe;r.name=i.name,r.setIndex(i.index);for(let[o,a]of Object.entries(i.attributes))r.setAttribute(o,a);for(let[o,a]of Object.entries(i.morphAttributes)){let l=o;r.morphAttributes[l]=a.concat()}r.morphTargetsRelative=i.morphTargetsRelative,r.groups=[];for(let o of i.groups)r.addGroup(o.start,o.count,o.materialIndex);return r.boundingSphere=(t=(e=i.boundingSphere)==null?void 0:e.clone())!=null?t:null,r.boundingBox=(s=(n=i.boundingBox)==null?void 0:n.clone())!=null?s:null,r.drawRange.start=i.drawRange.start,r.drawRange.count=i.drawRange.count,r.userData=i.userData,r}function Zf(i){if(Object.values(i).forEach(e=>{e?.isTexture&&e.dispose()}),i.isShaderMaterial){let e=i.uniforms;e&&Object.values(e).forEach(t=>{let n=t.value;n?.isTexture&&n.dispose()})}i.dispose()}function yM(i){let e=i.geometry;e&&e.dispose();let t=i.skeleton;t&&t.dispose();let n=i.material;n&&(Array.isArray(n)?n.forEach(s=>Zf(s)):n&&Zf(n))}function MM(i){i.traverse(yM)}function SM(i,e){var t,n;console.warn("VRMUtils.removeUnnecessaryJoints: removeUnnecessaryJoints is deprecated. Use combineSkeletons instead. combineSkeletons contributes more to the performance improvement. This function will be removed in the next major version.");let s=(t=e?.experimentalSameBoneCounts)!=null?t:!1,r=[];i.traverse(l=>{l.type==="SkinnedMesh"&&r.push(l)});let o=new Map,a=0;for(let l of r){let h=l.geometry.getAttribute("skinIndex");if(o.has(h))continue;let u=new Map,d=new Map;for(let f=0;f<h.count;f++)for(let g=0;g<h.itemSize;g++){let _=vl(h,f,g),m=u.get(_);m==null&&(m=u.size,u.set(_,m),d.set(m,_)),_p(h,f,g,m)}h.needsUpdate=!0,o.set(h,d),a=Math.max(a,u.size)}for(let l of r){let h=l.geometry.getAttribute("skinIndex"),u=o.get(h),d=[],f=[],g=s?a:u.size;for(let m=0;m<g;m++){let p=(n=u.get(m))!=null?n:0;d.push(l.skeleton.bones[p]),f.push(l.skeleton.boneInverses[p])}let _=new wn(d,f);l.bind(_,new Ee)}}function EM(i){let e=new Map;i.traverse(t=>{var n,s,r,o;if(!t.isMesh)return;let a=t,l=a.geometry,c=l.index;if(c==null)return;let h=e.get(l);if(h!=null){a.geometry=h;return}let u=Object.values(l.attributes)[0].count,d=new Array(u),f=0,g=c.array;for(let v=0;v<g.length;v++){let A=g[v];d[A]||(d[A]=!0,f++)}if(f===u)return;let _=[],m=[],p=0;for(let v=0;v<d.length;v++)if(d[v]){let A=p++;_[v]=A,m[A]=v}let b=new Qe;b.name=l.name,b.morphTargetsRelative=l.morphTargetsRelative,l.groups.forEach(v=>{b.addGroup(v.start,v.count,v.materialIndex)}),b.boundingBox=(s=(n=l.boundingBox)==null?void 0:n.clone())!=null?s:null,b.boundingSphere=(o=(r=l.boundingSphere)==null?void 0:r.clone())!=null?o:null,b.setDrawRange(l.drawRange.start,l.drawRange.count),b.userData=l.userData,e.set(l,b);{let v=c.array,A=new v.constructor(v.length);for(let R=0;R<v.length;R++){let C=v[R],L=_[C];A[R]=L}b.setIndex(new Fe(A,1,!1))}Object.keys(l.attributes).forEach(v=>{let A=l.attributes[v];if(A.isInterleavedBufferAttribute)throw new Error("removeUnnecessaryVertices: InterleavedBufferAttribute is not supported");let R=A.array,{itemSize:C,normalized:L}=A,S=new R.constructor(m.length*C);m.forEach((M,P)=>{for(let H=0;H<C;H++)S[P*C+H]=R[M*C+H]}),b.setAttribute(v,new Fe(S,C,L))});let E=!0;for(let[v,A]of Object.entries(l.morphAttributes)){let R=v;b.morphAttributes[R]=[];for(let C=0;C<A.length;C++){let L=A[C];if(L.isInterleavedBufferAttribute)throw new Error("removeUnnecessaryVertices: InterleavedBufferAttribute is not supported");let S=L.array,{itemSize:M,normalized:P}=L,H=new S.constructor(m.length*M);m.forEach((V,z)=>{for(let Z=0;Z<M;Z++)H[z*M+Z]=S[V*M+Z]}),E=E&&H.every(V=>V===0),b.morphAttributes[R][C]=new Fe(H,M,P)}}E&&(b.morphAttributes={}),a.geometry=b}),Array.from(e.keys()).forEach(t=>{t.dispose()})}function TM(i){var e;((e=i.meta)==null?void 0:e.metaVersion)==="0"&&(i.scene.rotation.y=Math.PI)}var In=class{constructor(){}};In.combineMorphs=uM;In.combineSkeletons=dM;In.deepDispose=MM;In.removeUnnecessaryJoints=SM;In.removeUnnecessaryVertices=EM;In.rotateVRM0=TM;var Qh={HIGH:{name:"HIGH",resolutionScale:1,maxDpr:2,antialias:!0,powerPreference:"high-performance",precision:"highp",maxFps:60,shadowQuality:"high",shadowMapSize:1024,textureQuality:"high",maxTextureSize:2048,lightingQuality:"high",postProcessing:"enabled"},MEDIUM:{name:"MEDIUM",resolutionScale:.8,maxDpr:1.5,antialias:!0,powerPreference:"default",precision:"mediump",maxFps:45,shadowQuality:"medium",shadowMapSize:512,textureQuality:"medium",maxTextureSize:1024,lightingQuality:"balanced",postProcessing:"limited"},LOW:{name:"LOW",resolutionScale:.6,maxDpr:1,antialias:!1,powerPreference:"low-power",precision:"mediump",maxFps:30,shadowQuality:"disabled",shadowMapSize:0,textureQuality:"low",maxTextureSize:512,lightingQuality:"simple",postProcessing:"disabled"}};function Mp(i){let e=String(i||"MEDIUM").toUpperCase();return Qh[e]?e:"MEDIUM"}var tu=new URLSearchParams(window.location.search),lo=Mp(tu.get("quality")||"MEDIUM"),nu=tu.get("avatar")||"./sample_avatar.vrm",ho=tu.get("avatarName")||"UA Default (sample_avatar.vrm)",bM=document.getElementById("canvas-wrap"),Qt=document.getElementById("loading"),at=null,qn=null,Ln=null,Lt=null,nr=null,Ct=null,hi=null,rs=null,_n=null,Sp=2048,yl=0,ao=0,Kh=.08,co=!1,$h=2.5,ui=-1,ir=0,Ml=new T(0,1.35,1.9),Sl=new T(0,1.25,0),xp=!1,vp=0,Jh=0,yp=performance.now(),El=0,wM=new kr;function sr(){return Qh[lo]||Qh.MEDIUM}function Tl(i){let e=window.devicePixelRatio||1;return Math.max(.5,Math.min(e,i.maxDpr)*i.resolutionScale)}function AM(){Lt&&(Lt.dispose(),Lt=null)}function Ep(){let i=sr();AM(),at&&(at.dispose(),at.domElement&&at.domElement.parentNode&&at.domElement.parentNode.removeChild(at.domElement),at=null),at=new sl({antialias:i.antialias,alpha:!0,powerPreference:i.powerPreference,stencil:!1,precision:i.precision,preserveDrawingBuffer:!1});let e=Tl(i);at.setPixelRatio(e),at.setSize(window.innerWidth,window.innerHeight),at.outputColorSpace=Et,i.postProcessing==="enabled"?(at.toneMapping=pa,at.toneMappingExposure=1.05):i.postProcessing==="limited"?(at.toneMapping=ma,at.toneMappingExposure=1):at.toneMapping=Rn,i.shadowQuality==="disabled"?at.shadowMap.enabled=!1:(at.shadowMap.enabled=!0,at.shadowMap.type=i.shadowQuality==="high"?oa:Wr),bM.appendChild(at.domElement),at.domElement.addEventListener("webglcontextlost",t=>{t.preventDefault(),Qt&&(Qt.style.display="flex",Qt.textContent="WebGL paused to save memory\u2026"),window.AndroidBridge?.onAvatarStatus?.("WebGL Context Lost")}),at.domElement.addEventListener("webglcontextrestored",()=>{Qt&&(Qt.style.display="none"),window.AndroidBridge?.onAvatarStatus?.("Ready")});try{let t=at.getContext(),n=t.getParameter(t.MAX_TEXTURE_SIZE)||2048,s=t.getExtension("WEBGL_debug_renderer_info"),r=s?t.getParameter(s.UNMASKED_RENDERER_WEBGL):"Android WebGL";window.AndroidBridge?.onWebGlCapabilities?.(Number(n),String(r||"WebGL"))}catch{}Lt=new cl(Ln,at.domElement),Lt.enableDamping=!0,Lt.dampingFactor=.08,Lt.minDistance=.5,Lt.maxDistance=4.5,Lt.maxPolarAngle=Math.PI*.85,Lt.target.copy(Sl),Lt.update(),Tp()}function Tp(){if(!qn)return;let i=sr();if(nr||(nr=new Or(16777215,8952234,1.3),qn.add(nr)),Ct||(Ct=new Si(16777215,1.75),Ct.position.set(1.1,1.8,1.4),qn.add(Ct)),hi||(hi=new Si(12891645,.75),hi.position.set(-1.2,1.4,-1.3),qn.add(hi)),!rs){let t=new zi(4,4),n=new Lr({opacity:.22});rs=new Mt(t,n),rs.rotation.x=-Math.PI/2,rs.position.y=0,rs.receiveShadow=!0,qn.add(rs)}i.lightingQuality==="high"?(nr.intensity=1.35,Ct.intensity=1.85,hi.visible=!0,hi.intensity=.85):i.lightingQuality==="balanced"?(nr.intensity=1.4,Ct.intensity=1.7,hi.visible=!0,hi.intensity=.45):(nr.intensity=1.5,Ct.intensity=1.6,hi.visible=!1);let e=i.shadowQuality!=="disabled";if(Ct.castShadow=e,rs.visible=e,e&&i.shadowMapSize>0){Ct.shadow.mapSize.set(i.shadowMapSize,i.shadowMapSize),Ct.shadow.camera.near=.2,Ct.shadow.camera.far=6;let t=1.4;Ct.shadow.camera.left=-t,Ct.shadow.camera.right=t,Ct.shadow.camera.top=t,Ct.shadow.camera.bottom=-t,Ct.shadow.bias=-5e-4,Ct.shadow.map&&(Ct.shadow.map.dispose(),Ct.shadow.map=null)}_n&&_n.scene.traverse(t=>{t.isMesh&&(t.castShadow=e,t.receiveShadow=!1)})}function RM(){qn=new wr,Ln=new bt(30,window.innerWidth/window.innerHeight,.1,20),Ln.position.copy(Ml),Ep(),window.addEventListener("resize",()=>{!Ln||!at||(Ln.aspect=window.innerWidth/window.innerHeight,Ln.updateProjectionMatrix(),at.setSize(window.innerWidth,window.innerHeight))})}function CM(i){if(i){qn.remove(i.scene);try{In.deepDispose(i.scene)}catch{i.scene.traverse(e=>{if(e.geometry&&e.geometry.dispose(),e.material){let t=Array.isArray(e.material)?e.material:[e.material];for(let n of t){for(let s of Object.keys(n)){let r=n[s];r&&typeof r=="object"&&r.isTexture&&r.dispose()}n.dispose()}}})}}}function PM(i,e,t){if(!i||!i.isTexture)return;i.anisotropy=t;let n=i.image;if(!n)return;let s=n.width||n.naturalWidth||0,r=n.height||n.naturalHeight||0;if(s<=e&&r<=e)return;let o=e/Math.max(s,r),a=Math.max(64,Math.round(s*o)),l=Math.max(64,Math.round(r*o));try{let c=document.createElement("canvas");c.width=a,c.height=l;let h=c.getContext("2d");if(!h)return;if(h.drawImage(n,0,0,a,l),typeof n.close=="function")try{n.close()}catch{}i.image=c,i.needsUpdate=!0}catch{}}function bp(i,e){if(!i)return;let t=e.maxTextureSize,n=at?.capabilities?.getMaxAnisotropy?.()||1,s=e.textureQuality==="high"?Math.min(4,n):1,r=new Set;i.scene.traverse(o=>{if(!o.material)return;let a=Array.isArray(o.material)?o.material:[o.material];for(let l of a)for(let c of Object.keys(l)){let h=l[c];h&&typeof h=="object"&&h.isTexture&&!r.has(h)&&(r.add(h),PM(h,t,s))}}),Sp=t}function IM(i){let e=i.humanoid?.getNormalizedBoneNode("head"),t=e?e.getWorldPosition(new T).y:1.4;Ml.set(0,t*.93,t*1.42),Sl.set(0,t*.87,0),Ln.position.copy(Ml),Lt&&(Lt.target.copy(Sl),Lt.update())}async function eu(i,e){let t=e||ho;Qt&&(Qt.style.display="flex",Qt.textContent=`Loading ${t}\u2026`),window.AndroidBridge?.onAvatarStatus?.("Loading\u2026");try{let n=new ol;n.register(d=>new gp(d));let s=await n.loadAsync(i),r=s.userData?.vrm;if(!r||!r.humanoid)throw new Error("Selected file is not a valid humanoid VRM avatar.");try{In.removeUnnecessaryVertices(s.scene),In.combineSkeletons(s.scene)}catch{}In.rotateVRM0(r);let o=r.meta?.metaVersion==="0"?-1.28:1.28,a=r.humanoid.getNormalizedBoneNode("leftUpperArm"),l=r.humanoid.getNormalizedBoneNode("rightUpperArm");a&&(a.rotation.z=-o),l&&(l.rotation.z=o);let c=sr();bp(r,c);let h=c.shadowQuality!=="disabled";r.scene.traverse(d=>{d.isMesh&&(d.castShadow=h,d.receiveShadow=!1)});let u=_n;_n=r,nu=i,ho=t,qn.add(r.scene),u&&CM(u),IM(r),Qt&&(Qt.style.display="none"),window.AndroidBridge?.onAvatarStatus?.("Ready"),window.AndroidBridge?.onAvatarReady?.(t,i)}catch(n){let s=n?.message||String(n);Qt&&(_n?Qt.style.display="none":(Qt.style.display="flex",Qt.textContent="Failed to load avatar: "+s)),window.AndroidBridge?.onAvatarStatus?.("Error: "+s),window.AndroidBridge?.onAvatarError?.(s)}}function wp(i){if(requestAnimationFrame(wp),!at||!qn||!Ln)return;let e=sr(),t=1e3/e.maxFps;if(i-vp<t)return;vp=i,Jh+=1;let n=i-yp;if(n>=1e3){El=Math.round(Jh*1e3/n),Jh=0,yp=i;let r=Tl(e);window.AndroidBridge?.onRendererStats?.(El,r,lo)}let s=Math.min(wM.getDelta(),.1);if(ir+=s,_n){Kh=Math.max(.08,Kh*.994,yl);let r=co?Math.min(1,yl/Kh):0;ao+=(r-ao)*.45;let o=_n.expressionManager;if(o&&(o.setValue("aa",ao),o.setValue("ih",ao*.18),$h-=s,$h<=0&&ui<0&&(ui=0),ui>=0)){ui+=s*7.5;let c=ui<=1?ui:Math.max(0,2-ui);o.setValue("blink",c),ui>=2&&(ui=-1,$h=2.6+Math.random()*2.8,o.setValue("blink",0))}let a=_n.humanoid?.getNormalizedBoneNode("chest");a&&(a.rotation.x=Math.sin(ir*1.6)*.015);let l=_n.humanoid?.getNormalizedBoneNode("head");l&&(l.rotation.z=Math.sin(ir*.9)*.022,l.rotation.y=Math.sin(ir*.55)*.03,co?l.rotation.x=Math.sin(ir*4.5)*.02*ao:l.rotation.x=Math.sin(ir*1.1)*.012),_n.update(s)}Lt?.update(),at.render(qn,Ln)}window.uaViewer={setMouthLevel(i){let e=Number(i)||0;yl=e,co=e>.004},setSpeaking(i){co=!!i,co||(yl=0)},resetCamera(){!Ln||!Lt||(Ln.position.copy(Ml),Lt.target.copy(Sl),Lt.update())},loadAvatar(i,e){eu(i,e)},applyQuality(i){lo=Mp(i);let t=sr();Ep(),_n&&(t.maxTextureSize>Sp?eu(nu,ho):(bp(_n,t),Tp()));let n=Tl(t);window.AndroidBridge?.onRendererStats?.(El,n,lo)},getStats(){let i=sr();return{quality:lo,fps:El,resolutionScale:Tl(i),avatarName:ho}}};RM();eu(nu,ho);xp||(xp=!0,requestAnimationFrame(wp));})();
+`;t.vertexShader=s+t.vertexShader,t.fragmentShader=s+t.fragmentShader,n<154&&(t.fragmentShader=t.fragmentShader.replace("#include <colorspace_fragment>","#include <encodings_fragment>"))}}get color(){return this.uniforms.litFactor.value}set color(i){this.uniforms.litFactor.value=i}get map(){return this.uniforms.map.value}set map(i){this.uniforms.map.value=i}get normalMap(){return this.uniforms.normalMap.value}set normalMap(i){this.uniforms.normalMap.value=i}get normalScale(){return this.uniforms.normalScale.value}set normalScale(i){this.uniforms.normalScale.value=i}get emissive(){return this.uniforms.emissive.value}set emissive(i){this.uniforms.emissive.value=i}get emissiveIntensity(){return this.uniforms.emissiveIntensity.value}set emissiveIntensity(i){this.uniforms.emissiveIntensity.value=i}get emissiveMap(){return this.uniforms.emissiveMap.value}set emissiveMap(i){this.uniforms.emissiveMap.value=i}get shadeColorFactor(){return this.uniforms.shadeColorFactor.value}set shadeColorFactor(i){this.uniforms.shadeColorFactor.value=i}get shadeMultiplyTexture(){return this.uniforms.shadeMultiplyTexture.value}set shadeMultiplyTexture(i){this.uniforms.shadeMultiplyTexture.value=i}get shadingShiftFactor(){return this.uniforms.shadingShiftFactor.value}set shadingShiftFactor(i){this.uniforms.shadingShiftFactor.value=i}get shadingShiftTexture(){return this.uniforms.shadingShiftTexture.value}set shadingShiftTexture(i){this.uniforms.shadingShiftTexture.value=i}get shadingShiftTextureScale(){return this.uniforms.shadingShiftTextureScale.value}set shadingShiftTextureScale(i){this.uniforms.shadingShiftTextureScale.value=i}get shadingToonyFactor(){return this.uniforms.shadingToonyFactor.value}set shadingToonyFactor(i){this.uniforms.shadingToonyFactor.value=i}get giEqualizationFactor(){return this.uniforms.giEqualizationFactor.value}set giEqualizationFactor(i){this.uniforms.giEqualizationFactor.value=i}get matcapFactor(){return this.uniforms.matcapFactor.value}set matcapFactor(i){this.uniforms.matcapFactor.value=i}get matcapTexture(){return this.uniforms.matcapTexture.value}set matcapTexture(i){this.uniforms.matcapTexture.value=i}get parametricRimColorFactor(){return this.uniforms.parametricRimColorFactor.value}set parametricRimColorFactor(i){this.uniforms.parametricRimColorFactor.value=i}get rimMultiplyTexture(){return this.uniforms.rimMultiplyTexture.value}set rimMultiplyTexture(i){this.uniforms.rimMultiplyTexture.value=i}get rimLightingMixFactor(){return this.uniforms.rimLightingMixFactor.value}set rimLightingMixFactor(i){this.uniforms.rimLightingMixFactor.value=i}get parametricRimFresnelPowerFactor(){return this.uniforms.parametricRimFresnelPowerFactor.value}set parametricRimFresnelPowerFactor(i){this.uniforms.parametricRimFresnelPowerFactor.value=i}get parametricRimLiftFactor(){return this.uniforms.parametricRimLiftFactor.value}set parametricRimLiftFactor(i){this.uniforms.parametricRimLiftFactor.value=i}get outlineWidthMultiplyTexture(){return this.uniforms.outlineWidthMultiplyTexture.value}set outlineWidthMultiplyTexture(i){this.uniforms.outlineWidthMultiplyTexture.value=i}get outlineWidthFactor(){return this.uniforms.outlineWidthFactor.value}set outlineWidthFactor(i){this.uniforms.outlineWidthFactor.value=i}get outlineColorFactor(){return this.uniforms.outlineColorFactor.value}set outlineColorFactor(i){this.uniforms.outlineColorFactor.value=i}get outlineLightingMixFactor(){return this.uniforms.outlineLightingMixFactor.value}set outlineLightingMixFactor(i){this.uniforms.outlineLightingMixFactor.value=i}get uvAnimationMaskTexture(){return this.uniforms.uvAnimationMaskTexture.value}set uvAnimationMaskTexture(i){this.uniforms.uvAnimationMaskTexture.value=i}get uvAnimationScrollXOffset(){return this.uniforms.uvAnimationScrollXOffset.value}set uvAnimationScrollXOffset(i){this.uniforms.uvAnimationScrollXOffset.value=i}get uvAnimationScrollYOffset(){return this.uniforms.uvAnimationScrollYOffset.value}set uvAnimationScrollYOffset(i){this.uniforms.uvAnimationScrollYOffset.value=i}get uvAnimationRotationPhase(){return this.uniforms.uvAnimationRotationPhase.value}set uvAnimationRotationPhase(i){this.uniforms.uvAnimationRotationPhase.value=i}get ignoreVertexColor(){return this._ignoreVertexColor}set ignoreVertexColor(i){this._ignoreVertexColor=i,this.needsUpdate=!0}get v0CompatShade(){return this._v0CompatShade}set v0CompatShade(i){this._v0CompatShade=i,this.needsUpdate=!0}get debugMode(){return this._debugMode}set debugMode(i){this._debugMode=i,this.needsUpdate=!0}get outlineWidthMode(){return this._outlineWidthMode}set outlineWidthMode(i){this._outlineWidthMode=i,this.needsUpdate=!0}get isOutline(){return this._isOutline}set isOutline(i){this._isOutline=i,this.needsUpdate=!0}get isMToonMaterial(){return!0}update(i){this._uploadUniformsWorkaround(),this._updateUVAnimation(i)}copy(i){return super.copy(i),this.map=i.map,this.normalMap=i.normalMap,this.emissiveMap=i.emissiveMap,this.shadeMultiplyTexture=i.shadeMultiplyTexture,this.shadingShiftTexture=i.shadingShiftTexture,this.matcapTexture=i.matcapTexture,this.rimMultiplyTexture=i.rimMultiplyTexture,this.outlineWidthMultiplyTexture=i.outlineWidthMultiplyTexture,this.uvAnimationMaskTexture=i.uvAnimationMaskTexture,this.normalMapType=i.normalMapType,this.uvAnimationScrollXSpeedFactor=i.uvAnimationScrollXSpeedFactor,this.uvAnimationScrollYSpeedFactor=i.uvAnimationScrollYSpeedFactor,this.uvAnimationRotationSpeedFactor=i.uvAnimationRotationSpeedFactor,this.ignoreVertexColor=i.ignoreVertexColor,this.v0CompatShade=i.v0CompatShade,this.debugMode=i.debugMode,this.outlineWidthMode=i.outlineWidthMode,this.isOutline=i.isOutline,this.needsUpdate=!0,this}_updateUVAnimation(i){this.uniforms.uvAnimationScrollXOffset.value+=i*this.uvAnimationScrollXSpeedFactor,this.uniforms.uvAnimationScrollYOffset.value+=i*this.uvAnimationScrollYSpeedFactor,this.uniforms.uvAnimationRotationPhase.value+=i*this.uvAnimationRotationSpeedFactor,this.uniforms.alphaTest.value=this.alphaTest,this.uniformsNeedUpdate=!0}_uploadUniformsWorkaround(){this.uniforms.opacity.value=this.opacity,this._updateTextureMatrix(this.uniforms.map,this.uniforms.mapUvTransform),this._updateTextureMatrix(this.uniforms.normalMap,this.uniforms.normalMapUvTransform),this._updateTextureMatrix(this.uniforms.emissiveMap,this.uniforms.emissiveMapUvTransform),this._updateTextureMatrix(this.uniforms.shadeMultiplyTexture,this.uniforms.shadeMultiplyTextureUvTransform),this._updateTextureMatrix(this.uniforms.shadingShiftTexture,this.uniforms.shadingShiftTextureUvTransform),this._updateTextureMatrix(this.uniforms.matcapTexture,this.uniforms.matcapTextureUvTransform),this._updateTextureMatrix(this.uniforms.rimMultiplyTexture,this.uniforms.rimMultiplyTextureUvTransform),this._updateTextureMatrix(this.uniforms.outlineWidthMultiplyTexture,this.uniforms.outlineWidthMultiplyTextureUvTransform),this._updateTextureMatrix(this.uniforms.uvAnimationMaskTexture,this.uniforms.uvAnimationMaskTextureUvTransform),this.uniformsNeedUpdate=!0}_generateDefines(){let i=parseInt(An,10),e=this.outlineWidthMultiplyTexture!==null,t=this.map!==null||this.normalMap!==null||this.emissiveMap!==null||this.shadeMultiplyTexture!==null||this.shadingShiftTexture!==null||this.rimMultiplyTexture!==null||this.uvAnimationMaskTexture!==null;return{THREE_VRM_THREE_REVISION:i,OUTLINE:this._isOutline,MTOON_USE_UV:e||t,MTOON_UVS_VERTEX_ONLY:e&&!t,V0_COMPAT_SHADE:this._v0CompatShade,USE_SHADEMULTIPLYTEXTURE:this.shadeMultiplyTexture!==null,USE_SHADINGSHIFTTEXTURE:this.shadingShiftTexture!==null,USE_MATCAPTEXTURE:this.matcapTexture!==null,USE_RIMMULTIPLYTEXTURE:this.rimMultiplyTexture!==null,USE_OUTLINEWIDTHMULTIPLYTEXTURE:this._isOutline&&this.outlineWidthMultiplyTexture!==null,USE_UVANIMATIONMASKTEXTURE:this.uvAnimationMaskTexture!==null,IGNORE_VERTEX_COLOR:this._ignoreVertexColor===!0,DEBUG_NORMAL:this._debugMode==="normal",DEBUG_LITSHADERATE:this._debugMode==="litShadeRate",DEBUG_UV:this._debugMode==="uv",OUTLINE_WIDTH_SCREEN:this._isOutline&&this._outlineWidthMode===Bf.ScreenCoordinates}}_updateTextureMatrix(i,e){i.value&&(i.value.matrixAutoUpdate&&i.value.updateMatrix(),e.value.copy(i.value.matrix))}},fy=new Set(["1.0","1.0-beta"]),cp=class gl{get name(){return gl.EXTENSION_NAME}constructor(e,t={}){var n,s,r,o;this.parser=e,this.materialType=(n=t.materialType)!=null?n:dy,this.renderOrderOffset=(s=t.renderOrderOffset)!=null?s:0,this.v0CompatShade=(r=t.v0CompatShade)!=null?r:!1,this.debugMode=(o=t.debugMode)!=null?o:"none",this._mToonMaterialSet=new Set}beforeRoot(){return ss(this,null,function*(){this._removeUnlitExtensionIfMToonExists()})}afterRoot(e){return ss(this,null,function*(){e.userData.vrmMToonMaterials=Array.from(this._mToonMaterialSet)})}getMaterialType(e){return this._getMToonExtension(e)?this.materialType:null}extendMaterialParams(e,t){let n=this._getMToonExtension(e);return n?this._extendMaterialParams(n,t):null}loadMesh(e){return ss(this,null,function*(){var t;let n=this.parser,r=(t=n.json.meshes)==null?void 0:t[e];if(r==null)throw new Error(`MToonMaterialLoaderPlugin: Attempt to use meshes[${e}] of glTF but the mesh doesn't exist`);let o=r.primitives,a=yield n.loadMesh(e);if(o.length===1){let l=a,c=o[0].material;c!=null&&this._setupPrimitive(l,c)}else{let l=a;for(let c=0;c<o.length;c++){let h=l.children[c],u=o[c].material;u!=null&&this._setupPrimitive(h,u)}}return a})}_removeUnlitExtensionIfMToonExists(){let n=this.parser.json.materials;n?.map((s,r)=>{var o;this._getMToonExtension(r)&&((o=s.extensions)!=null&&o.KHR_materials_unlit)&&delete s.extensions.KHR_materials_unlit})}_getMToonExtension(e){var t,n;let o=(t=this.parser.json.materials)==null?void 0:t[e];if(o==null){console.warn(`MToonMaterialLoaderPlugin: Attempt to use materials[${e}] of glTF but the material doesn't exist`);return}let a=(n=o.extensions)==null?void 0:n[gl.EXTENSION_NAME];if(a==null)return;let l=a.specVersion;if(!fy.has(l)){console.warn(`MToonMaterialLoaderPlugin: Unknown ${gl.EXTENSION_NAME} specVersion "${l}"`);return}return a}_extendMaterialParams(e,t){return ss(this,null,function*(){var n;delete t.metalness,delete t.roughness;let s=new ay(this.parser,t);s.assignPrimitive("transparentWithZWrite",e.transparentWithZWrite),s.assignColor("shadeColorFactor",e.shadeColorFactor),s.assignTexture("shadeMultiplyTexture",e.shadeMultiplyTexture,!0),s.assignPrimitive("shadingShiftFactor",e.shadingShiftFactor),s.assignTexture("shadingShiftTexture",e.shadingShiftTexture,!0),s.assignPrimitive("shadingShiftTextureScale",(n=e.shadingShiftTexture)==null?void 0:n.scale),s.assignPrimitive("shadingToonyFactor",e.shadingToonyFactor),s.assignPrimitive("giEqualizationFactor",e.giEqualizationFactor),s.assignColor("matcapFactor",e.matcapFactor),s.assignTexture("matcapTexture",e.matcapTexture,!0),s.assignColor("parametricRimColorFactor",e.parametricRimColorFactor),s.assignTexture("rimMultiplyTexture",e.rimMultiplyTexture,!0),s.assignPrimitive("rimLightingMixFactor",e.rimLightingMixFactor),s.assignPrimitive("parametricRimFresnelPowerFactor",e.parametricRimFresnelPowerFactor),s.assignPrimitive("parametricRimLiftFactor",e.parametricRimLiftFactor),s.assignPrimitive("outlineWidthMode",e.outlineWidthMode),s.assignPrimitive("outlineWidthFactor",e.outlineWidthFactor),s.assignTexture("outlineWidthMultiplyTexture",e.outlineWidthMultiplyTexture,!1),s.assignColor("outlineColorFactor",e.outlineColorFactor),s.assignPrimitive("outlineLightingMixFactor",e.outlineLightingMixFactor),s.assignTexture("uvAnimationMaskTexture",e.uvAnimationMaskTexture,!1),s.assignPrimitive("uvAnimationScrollXSpeedFactor",e.uvAnimationScrollXSpeedFactor),s.assignPrimitive("uvAnimationScrollYSpeedFactor",e.uvAnimationScrollYSpeedFactor),s.assignPrimitive("uvAnimationRotationSpeedFactor",e.uvAnimationRotationSpeedFactor),s.assignPrimitive("v0CompatShade",this.v0CompatShade),s.assignPrimitive("debugMode",this.debugMode),yield s.pending})}_setupPrimitive(e,t){let n=this._getMToonExtension(t);if(n){let s=this._parseRenderOrder(n);e.renderOrder=s+this.renderOrderOffset,this._generateOutline(e),this._addToMaterialSet(e);return}}_shouldGenerateOutline(e){return typeof e.outlineWidthMode=="string"&&e.outlineWidthMode!=="none"&&typeof e.outlineWidthFactor=="number"&&e.outlineWidthFactor>0}_generateOutline(e){let t=e.material;if(!(t instanceof Nt)||!this._shouldGenerateOutline(t))return;e.material=[t];let n=t.clone();n.name+=" (Outline)",n.isOutline=!0,n.side=Ot,e.material.push(n);let s=e.geometry,r=s.index?s.index.count:s.attributes.position.count/3;s.addGroup(0,r,0),s.addGroup(0,r,1)}_addToMaterialSet(e){let t=e.material,n=new Set;Array.isArray(t)?t.forEach(s=>n.add(s)):n.add(t);for(let s of n)this._mToonMaterialSet.add(s)}_parseRenderOrder(e){var t;return(e.transparentWithZWrite?0:19)+((t=e.renderQueueOffsetNumber)!=null?t:0)}};cp.EXTENSION_NAME="VRMC_materials_mtoon";var py=cp,my=(i,e,t)=>new Promise((n,s)=>{var r=l=>{try{a(t.next(l))}catch(c){s(c)}},o=l=>{try{a(t.throw(l))}catch(c){s(c)}},a=l=>l.done?n(l.value):Promise.resolve(l.value).then(r,o);a((t=t.apply(i,e)).next())}),hp=class Xh{get name(){return Xh.EXTENSION_NAME}constructor(e){this.parser=e}extendMaterialParams(e,t){return my(this,null,function*(){let n=this._getHDREmissiveMultiplierExtension(e);if(n==null)return;console.warn("VRMMaterialsHDREmissiveMultiplierLoaderPlugin: `VRMC_materials_hdr_emissiveMultiplier` is archived. Use `KHR_materials_emissive_strength` instead.");let s=n.emissiveMultiplier;t.emissiveIntensity=s})}_getHDREmissiveMultiplierExtension(e){var t,n;let o=(t=this.parser.json.materials)==null?void 0:t[e];if(o==null){console.warn(`VRMMaterialsHDREmissiveMultiplierLoaderPlugin: Attempt to use materials[${e}] of glTF but the material doesn't exist`);return}let a=(n=o.extensions)==null?void 0:n[Xh.EXTENSION_NAME];if(a!=null)return a}};hp.EXTENSION_NAME="VRMC_materials_hdr_emissiveMultiplier";var gy=hp,_y=Object.defineProperty,xy=Object.defineProperties,vy=Object.getOwnPropertyDescriptors,Hf=Object.getOwnPropertySymbols,yy=Object.prototype.hasOwnProperty,My=Object.prototype.propertyIsEnumerable,Vf=(i,e,t)=>e in i?_y(i,e,{enumerable:!0,configurable:!0,writable:!0,value:t}):i[e]=t,Wn=(i,e)=>{for(var t in e||(e={}))yy.call(e,t)&&Vf(i,t,e[t]);if(Hf)for(var t of Hf(e))My.call(e,t)&&Vf(i,t,e[t]);return i},kf=(i,e)=>xy(i,vy(e)),Sy=(i,e,t)=>new Promise((n,s)=>{var r=l=>{try{a(t.next(l))}catch(c){s(c)}},o=l=>{try{a(t.throw(l))}catch(c){s(c)}},a=l=>l.done?n(l.value):Promise.resolve(l.value).then(r,o);a((t=t.apply(i,e)).next())});function Js(i){return Math.pow(i,2.2)}var Ey=class{get name(){return"VRMMaterialsV0CompatPlugin"}constructor(i){var e;this.parser=i,this._renderQueueMapTransparent=new Map,this._renderQueueMapTransparentZWrite=new Map;let t=this.parser.json;t.extensionsUsed=(e=t.extensionsUsed)!=null?e:[],t.extensionsUsed.indexOf("KHR_texture_transform")===-1&&t.extensionsUsed.push("KHR_texture_transform")}beforeRoot(){return Sy(this,null,function*(){var i;let e=this.parser.json,t=(i=e.extensions)==null?void 0:i.VRM,n=t?.materialProperties;n&&(this._populateRenderQueueMap(n),n.forEach((s,r)=>{var o,a;let l=(o=e.materials)==null?void 0:o[r];if(l==null){console.warn(`VRMMaterialsV0CompatPlugin: Attempt to use materials[${r}] of glTF but the material doesn't exist`);return}if(s.shader==="VRM/MToon"){let c=this._parseV0MToonProperties(s,l);e.materials[r]=c}else if((a=s.shader)!=null&&a.startsWith("VRM/Unlit")){let c=this._parseV0UnlitProperties(s,l);e.materials[r]=c}else s.shader==="VRM_USE_GLTFSHADER"||console.warn(`VRMMaterialsV0CompatPlugin: Unknown shader: ${s.shader}`)}))})}_parseV0MToonProperties(i,e){var t,n,s,r,o,a,l,c,h,u,d,f,g,_,m,p,b,E,v,A,R,C,L,S,M,P,H,V,z,Z,G,$,k,oe,ie,Te,Ve,ht,nt,X,ae,ne,Ce,Pe,Oe,mt,Xe,I,st,we,Ze,Se,ut,ue,ke;let St=(n=(t=i.keywordMap)==null?void 0:t._ALPHABLEND_ON)!=null?n:!1,w=((s=i.floatProperties)==null?void 0:s._ZWrite)===1&&St,x=this._v0ParseRenderQueue(i),O=(o=(r=i.keywordMap)==null?void 0:r._ALPHATEST_ON)!=null?o:!1,q=St?"BLEND":O?"MASK":"OPAQUE",j=O?(l=(a=i.floatProperties)==null?void 0:a._Cutoff)!=null?l:.5:void 0,ye=((h=(c=i.floatProperties)==null?void 0:c._CullMode)!=null?h:2)===0,J=this._portTextureTransform(i),_e=((d=(u=i.vectorProperties)==null?void 0:u._Color)!=null?d:[1,1,1,1]).map((F,B)=>B===3?F:Js(F)),xe=(f=i.textureProperties)==null?void 0:f._MainTex,Q=xe!=null?{index:xe,extensions:Wn({},J)}:void 0,ce=(_=(g=i.floatProperties)==null?void 0:g._BumpScale)!=null?_:1,Ie=(m=i.textureProperties)==null?void 0:m._BumpMap,ve=Ie!=null?{index:Ie,scale:ce,extensions:Wn({},J)}:void 0,le=((b=(p=i.vectorProperties)==null?void 0:p._EmissionColor)!=null?b:[0,0,0,1]).map(Js),He=(E=i.textureProperties)==null?void 0:E._EmissionMap,D=He!=null?{index:He,extensions:Wn({},J)}:void 0,ee=((A=(v=i.vectorProperties)==null?void 0:v._ShadeColor)!=null?A:[.97,.81,.86,1]).map(Js),se=(R=i.textureProperties)==null?void 0:R._ShadeTexture,de=se!=null?{index:se,extensions:Wn({},J)}:void 0,K=(L=(C=i.floatProperties)==null?void 0:C._ShadeShift)!=null?L:0,Y=(M=(S=i.floatProperties)==null?void 0:S._ShadeToony)!=null?M:.9;Y=je.lerp(Y,1,.5+.5*K),K=-K-(1-Y);let me=(H=(P=i.floatProperties)==null?void 0:P._IndirectLightIntensity)!=null?H:.1,Be=me?1-me:void 0,it=(V=i.textureProperties)==null?void 0:V._SphereAdd,Ke=it!=null?[1,1,1]:void 0,xn=it!=null?{index:it}:void 0,ln=(Z=(z=i.floatProperties)==null?void 0:z._RimLightingMix)!=null?Z:0,rr=(G=i.textureProperties)==null?void 0:G._RimTexture,Yn=rr!=null?{index:rr,extensions:Wn({},J)}:void 0,or=((k=($=i.vectorProperties)==null?void 0:$._RimColor)!=null?k:[0,0,0,1]).map(Js),uo=(ie=(oe=i.floatProperties)==null?void 0:oe._RimFresnelPower)!=null?ie:1,fo=(Ve=(Te=i.floatProperties)==null?void 0:Te._RimLift)!=null?Ve:0,os=["none","worldCoordinates","screenCoordinates"][(nt=(ht=i.floatProperties)==null?void 0:ht._OutlineWidthMode)!=null?nt:0],as=(ae=(X=i.floatProperties)==null?void 0:X._OutlineWidth)!=null?ae:0;as=.01*as;let Ri=(ne=i.textureProperties)==null?void 0:ne._OutlineWidthTexture,po=Ri!=null?{index:Ri,extensions:Wn({},J)}:void 0,mo=((Pe=(Ce=i.vectorProperties)==null?void 0:Ce._OutlineColor)!=null?Pe:[0,0,0]).map(Js),bl=((mt=(Oe=i.floatProperties)==null?void 0:Oe._OutlineColorMode)!=null?mt:0)===1?(I=(Xe=i.floatProperties)==null?void 0:Xe._OutlineLightingMix)!=null?I:1:0,go=(st=i.textureProperties)==null?void 0:st._UvAnimMaskTexture,wl=go!=null?{index:go,extensions:Wn({},J)}:void 0,Al=(Ze=(we=i.floatProperties)==null?void 0:we._UvAnimScrollX)!=null?Ze:0,ls=(ut=(Se=i.floatProperties)==null?void 0:Se._UvAnimScrollY)!=null?ut:0;ls!=null&&(ls=-ls);let y=(ke=(ue=i.floatProperties)==null?void 0:ue._UvAnimRotation)!=null?ke:0,U={specVersion:"1.0",transparentWithZWrite:w,renderQueueOffsetNumber:x,shadeColorFactor:ee,shadeMultiplyTexture:de,shadingShiftFactor:K,shadingToonyFactor:Y,giEqualizationFactor:Be,matcapFactor:Ke,matcapTexture:xn,rimLightingMixFactor:ln,rimMultiplyTexture:Yn,parametricRimColorFactor:or,parametricRimFresnelPowerFactor:uo,parametricRimLiftFactor:fo,outlineWidthMode:os,outlineWidthFactor:as,outlineWidthMultiplyTexture:po,outlineColorFactor:mo,outlineLightingMixFactor:bl,uvAnimationMaskTexture:wl,uvAnimationScrollXSpeedFactor:Al,uvAnimationScrollYSpeedFactor:ls,uvAnimationRotationSpeedFactor:y};return kf(Wn({},e),{pbrMetallicRoughness:{baseColorFactor:_e,baseColorTexture:Q},normalTexture:ve,emissiveTexture:D,emissiveFactor:le,alphaMode:q,alphaCutoff:j,doubleSided:ye,extensions:{VRMC_materials_mtoon:U}})}_parseV0UnlitProperties(i,e){var t,n,s,r,o;let a=i.shader==="VRM/UnlitTransparentZWrite",l=i.shader==="VRM/UnlitTransparent"||a,c=this._v0ParseRenderQueue(i),h=i.shader==="VRM/UnlitCutout",u=l?"BLEND":h?"MASK":"OPAQUE",d=h?(n=(t=i.floatProperties)==null?void 0:t._Cutoff)!=null?n:.5:void 0,f=this._portTextureTransform(i),g=((r=(s=i.vectorProperties)==null?void 0:s._Color)!=null?r:[1,1,1,1]).map(Js),_=(o=i.textureProperties)==null?void 0:o._MainTex,m=_!=null?{index:_,extensions:Wn({},f)}:void 0,p={specVersion:"1.0",transparentWithZWrite:a,renderQueueOffsetNumber:c,shadeColorFactor:g,shadeMultiplyTexture:m};return kf(Wn({},e),{pbrMetallicRoughness:{baseColorFactor:g,baseColorTexture:m},alphaMode:u,alphaCutoff:d,extensions:{VRMC_materials_mtoon:p}})}_portTextureTransform(i){var e,t,n,s,r;let o=(e=i.vectorProperties)==null?void 0:e._MainTex;if(o==null)return{};let a=[(t=o?.[0])!=null?t:0,(n=o?.[1])!=null?n:0],l=[(s=o?.[2])!=null?s:1,(r=o?.[3])!=null?r:1];return a[1]=1-l[1]-a[1],{KHR_texture_transform:{offset:a,scale:l}}}_v0ParseRenderQueue(i){var e,t;let n=i.shader==="VRM/UnlitTransparentZWrite",s=((e=i.keywordMap)==null?void 0:e._ALPHABLEND_ON)!=null||i.shader==="VRM/UnlitTransparent"||n,r=((t=i.floatProperties)==null?void 0:t._ZWrite)===1||n,o=0;if(s){let a=i.renderQueue;a!=null&&(r?o=this._renderQueueMapTransparentZWrite.get(a):o=this._renderQueueMapTransparent.get(a))}return o}_populateRenderQueueMap(i){let e=new Set,t=new Set;i.forEach(n=>{var s,r;let o=n.shader==="VRM/UnlitTransparentZWrite",a=((s=n.keywordMap)==null?void 0:s._ALPHABLEND_ON)!=null||n.shader==="VRM/UnlitTransparent"||o,l=((r=n.floatProperties)==null?void 0:r._ZWrite)===1||o;if(a){let c=n.renderQueue;c!=null&&(l?t.add(c):e.add(c))}}),e.size>10&&console.warn(`VRMMaterialsV0CompatPlugin: This VRM uses ${e.size} render queues for Transparent materials while VRM 1.0 only supports up to 10 render queues. The model might not be rendered correctly.`),t.size>10&&console.warn(`VRMMaterialsV0CompatPlugin: This VRM uses ${t.size} render queues for TransparentZWrite materials while VRM 1.0 only supports up to 10 render queues. The model might not be rendered correctly.`),Array.from(e).sort().forEach((n,s)=>{let r=Math.min(Math.max(s-e.size+1,-9),0);this._renderQueueMapTransparent.set(n,r)}),Array.from(t).sort().forEach((n,s)=>{let r=Math.min(Math.max(s,0),9);this._renderQueueMapTransparentZWrite.set(n,r)})}},zf=(i,e,t)=>new Promise((n,s)=>{var r=l=>{try{a(t.next(l))}catch(c){s(c)}},o=l=>{try{a(t.throw(l))}catch(c){s(c)}},a=l=>l.done?n(l.value):Promise.resolve(l.value).then(r,o);a((t=t.apply(i,e)).next())}),Ai=new T,Uh=class extends xt{constructor(i){super(),this._attrPosition=new Fe(new Float32Array([0,0,0,0,0,0]),3),this._attrPosition.setUsage(Rc);let e=new Qe;e.setAttribute("position",this._attrPosition);let t=new Xt({color:16711935,depthTest:!1,depthWrite:!1});this._line=new ni(e,t),this.add(this._line),this.constraint=i}updateMatrixWorld(i){Ai.setFromMatrixPosition(this.constraint.destination.matrixWorld),this._attrPosition.setXYZ(0,Ai.x,Ai.y,Ai.z),this.constraint.source&&Ai.setFromMatrixPosition(this.constraint.source.matrixWorld),this._attrPosition.setXYZ(1,Ai.x,Ai.y,Ai.z),this._attrPosition.needsUpdate=!0,super.updateMatrixWorld(i)}};function Gf(i,e){return e.set(i.elements[12],i.elements[13],i.elements[14])}var Ty=new T,by=new T;function wy(i,e){return i.decompose(Ty,e,by),e}function xl(i){return i.invert?i.invert():i.inverse(),i}var Zh=class{constructor(i,e){this.destination=i,this.source=e,this.weight=1}},Ay=new T,Ry=new T,Cy=new T,Py=new Me,Iy=new Me,Ly=new Me,Dy=class extends Zh{get aimAxis(){return this._aimAxis}set aimAxis(i){this._aimAxis=i,this._v3AimAxis.set(i==="PositiveX"?1:i==="NegativeX"?-1:0,i==="PositiveY"?1:i==="NegativeY"?-1:0,i==="PositiveZ"?1:i==="NegativeZ"?-1:0)}get dependencies(){let i=new Set([this.source]);return this.destination.parent&&i.add(this.destination.parent),i}constructor(i,e){super(i,e),this._aimAxis="PositiveX",this._v3AimAxis=new T(1,0,0),this._dstRestQuat=new Me}setInitState(){this._dstRestQuat.copy(this.destination.quaternion)}update(){this.destination.updateWorldMatrix(!0,!1),this.source.updateWorldMatrix(!0,!1);let i=Py.identity(),e=Iy.identity();this.destination.parent&&(wy(this.destination.parent.matrixWorld,i),xl(e.copy(i)));let t=Ay.copy(this._v3AimAxis).applyQuaternion(this._dstRestQuat).applyQuaternion(i),n=Gf(this.source.matrixWorld,Ry).sub(Gf(this.destination.matrixWorld,Cy)).normalize(),s=Ly.setFromUnitVectors(t,n).premultiply(e).multiply(i).multiply(this._dstRestQuat);this.destination.quaternion.copy(this._dstRestQuat).slerp(s,this.weight)}};function Uy(i,e){let t=[i],n=i.parent;for(;n!==null;)t.unshift(n),n=n.parent;t.forEach(s=>{e(s)})}var Ny=class{constructor(){this._constraints=new Set,this._objectConstraintsMap=new Map}get constraints(){return this._constraints}addConstraint(i){this._constraints.add(i);let e=this._objectConstraintsMap.get(i.destination);e==null&&(e=new Set,this._objectConstraintsMap.set(i.destination,e)),e.add(i)}deleteConstraint(i){this._constraints.delete(i),this._objectConstraintsMap.get(i.destination).delete(i)}setInitState(){let i=new Set,e=new Set;for(let t of this._constraints)this._processConstraint(t,i,e,n=>n.setInitState())}update(){let i=new Set,e=new Set;for(let t of this._constraints)this._processConstraint(t,i,e,n=>n.update())}_processConstraint(i,e,t,n){if(t.has(i))return;if(e.has(i))throw new Error("VRMNodeConstraintManager: Circular dependency detected while updating constraints");e.add(i);let s=i.dependencies;for(let r of s)Uy(r,o=>{let a=this._objectConstraintsMap.get(o);if(a)for(let l of a)this._processConstraint(l,e,t,n)});n(i),t.add(i)}},Oy=new Me,Fy=new Me,By=class extends Zh{get dependencies(){return new Set([this.source])}constructor(i,e){super(i,e),this._dstRestQuat=new Me,this._invSrcRestQuat=new Me}setInitState(){this._dstRestQuat.copy(this.destination.quaternion),xl(this._invSrcRestQuat.copy(this.source.quaternion))}update(){let i=Oy.copy(this._invSrcRestQuat).multiply(this.source.quaternion),e=Fy.copy(this._dstRestQuat).multiply(i);this.destination.quaternion.copy(this._dstRestQuat).slerp(e,this.weight)}},Hy=new T,Vy=new Me,ky=new Me,zy=class extends Zh{get rollAxis(){return this._rollAxis}set rollAxis(i){this._rollAxis=i,this._v3RollAxis.set(i==="X"?1:0,i==="Y"?1:0,i==="Z"?1:0)}get dependencies(){return new Set([this.source])}constructor(i,e){super(i,e),this._rollAxis="X",this._v3RollAxis=new T(1,0,0),this._dstRestQuat=new Me,this._invDstRestQuat=new Me,this._invSrcRestQuatMulDstRestQuat=new Me}setInitState(){this._dstRestQuat.copy(this.destination.quaternion),xl(this._invDstRestQuat.copy(this._dstRestQuat)),xl(this._invSrcRestQuatMulDstRestQuat.copy(this.source.quaternion)).multiply(this._dstRestQuat)}update(){let i=Vy.copy(this._invDstRestQuat).multiply(this.source.quaternion).multiply(this._invSrcRestQuatMulDstRestQuat),e=Hy.copy(this._v3RollAxis).applyQuaternion(i),n=ky.setFromUnitVectors(e,this._v3RollAxis).premultiply(this._dstRestQuat).multiply(i);this.destination.quaternion.copy(this._dstRestQuat).slerp(n,this.weight)}},Gy=new Set(["1.0","1.0-beta"]),up=class oo{get name(){return oo.EXTENSION_NAME}constructor(e,t){this.parser=e,this.helperRoot=t?.helperRoot}afterRoot(e){return zf(this,null,function*(){e.userData.vrmNodeConstraintManager=yield this._import(e)})}_import(e){return zf(this,null,function*(){var t;let n=this.parser.json;if(!(((t=n.extensionsUsed)==null?void 0:t.indexOf(oo.EXTENSION_NAME))!==-1))return null;let r=new Ny,o=yield this.parser.getDependencies("node");return o.forEach((a,l)=>{var c;let h=n.nodes[l],u=(c=h?.extensions)==null?void 0:c[oo.EXTENSION_NAME];if(u==null)return;let d=u.specVersion;if(!Gy.has(d)){console.warn(`VRMNodeConstraintLoaderPlugin: Unknown ${oo.EXTENSION_NAME} specVersion "${d}"`);return}let f=u.constraint;if(f.roll!=null){let g=this._importRollConstraint(a,o,f.roll);r.addConstraint(g)}else if(f.aim!=null){let g=this._importAimConstraint(a,o,f.aim);r.addConstraint(g)}else if(f.rotation!=null){let g=this._importRotationConstraint(a,o,f.rotation);r.addConstraint(g)}}),e.scene.updateMatrixWorld(),r.setInitState(),r})}_importRollConstraint(e,t,n){let{source:s,rollAxis:r,weight:o}=n,a=t[s],l=new zy(e,a);if(r!=null&&(l.rollAxis=r),o!=null&&(l.weight=o),this.helperRoot){let c=new Uh(l);this.helperRoot.add(c)}return l}_importAimConstraint(e,t,n){let{source:s,aimAxis:r,weight:o}=n,a=t[s],l=new Dy(e,a);if(r!=null&&(l.aimAxis=r),o!=null&&(l.weight=o),this.helperRoot){let c=new Uh(l);this.helperRoot.add(c)}return l}_importRotationConstraint(e,t,n){let{source:s,weight:r}=n,o=t[s],a=new By(e,o);if(r!=null&&(a.weight=r),this.helperRoot){let l=new Uh(a);this.helperRoot.add(l)}return a}};up.EXTENSION_NAME="VRMC_node_constraint";var Wy=up,fl=(i,e,t)=>new Promise((n,s)=>{var r=l=>{try{a(t.next(l))}catch(c){s(c)}},o=l=>{try{a(t.throw(l))}catch(c){s(c)}},a=l=>l.done?n(l.value):Promise.resolve(l.value).then(r,o);a((t=t.apply(i,e)).next())}),jh=class{},Nh=new T,is=new T,dp=class extends jh{get type(){return"capsule"}constructor(i){var e,t,n,s;super(),this.offset=(e=i?.offset)!=null?e:new T(0,0,0),this.tail=(t=i?.tail)!=null?t:new T(0,0,0),this.radius=(n=i?.radius)!=null?n:0,this.inside=(s=i?.inside)!=null?s:!1}calculateCollision(i,e,t,n){Nh.setFromMatrixPosition(i),is.subVectors(this.tail,this.offset).applyMatrix4(i),is.sub(Nh);let s=is.lengthSq();n.copy(e).sub(Nh);let r=is.dot(n);r<=0||(s<=r||is.multiplyScalar(r/s),n.sub(is));let o=n.length(),a=this.inside?this.radius-t-o:o-t-this.radius;return a<0&&(n.multiplyScalar(1/o),this.inside&&n.negate()),a}},Oh=new T,Wf=new Ae,fp=class extends jh{get type(){return"plane"}constructor(i){var e,t;super(),this.offset=(e=i?.offset)!=null?e:new T(0,0,0),this.normal=(t=i?.normal)!=null?t:new T(0,0,1)}calculateCollision(i,e,t,n){n.setFromMatrixPosition(i),n.negate().add(e),Wf.getNormalMatrix(i),Oh.copy(this.normal).applyNormalMatrix(Wf).normalize();let s=n.dot(Oh)-t;return n.copy(Oh),s}},Xy=new T,pp=class extends jh{get type(){return"sphere"}constructor(i){var e,t,n;super(),this.offset=(e=i?.offset)!=null?e:new T(0,0,0),this.radius=(t=i?.radius)!=null?t:0,this.inside=(n=i?.inside)!=null?n:!1}calculateCollision(i,e,t,n){n.subVectors(e,Xy.setFromMatrixPosition(i));let s=n.length(),r=this.inside?this.radius-t-s:s-t-this.radius;return r<0&&(n.multiplyScalar(1/s),this.inside&&n.negate()),r}},Xn=new T,qy=class extends Qe{constructor(i){super(),this.worldScale=1,this._currentRadius=0,this._currentOffset=new T,this._currentTail=new T,this._shape=i,this._attrPos=new Fe(new Float32Array(396),3),this.setAttribute("position",this._attrPos),this._attrIndex=new Fe(new Uint16Array(264),1),this.setIndex(this._attrIndex),this._buildIndex(),this.update()}update(){let i=!1,e=this._shape.radius/this.worldScale;this._currentRadius!==e&&(this._currentRadius=e,i=!0),this._currentOffset.equals(this._shape.offset)||(this._currentOffset.copy(this._shape.offset),i=!0);let t=Xn.copy(this._shape.tail).divideScalar(this.worldScale);this._currentTail.distanceToSquared(t)>1e-10&&(this._currentTail.copy(t),i=!0),i&&this._buildPosition()}_buildPosition(){Xn.copy(this._currentTail).sub(this._currentOffset);let i=Xn.length()/this._currentRadius;for(let n=0;n<=16;n++){let s=n/16*Math.PI;this._attrPos.setXYZ(n,-Math.sin(s),-Math.cos(s),0),this._attrPos.setXYZ(17+n,i+Math.sin(s),Math.cos(s),0),this._attrPos.setXYZ(34+n,-Math.sin(s),0,-Math.cos(s)),this._attrPos.setXYZ(51+n,i+Math.sin(s),0,Math.cos(s))}for(let n=0;n<32;n++){let s=n/16*Math.PI;this._attrPos.setXYZ(68+n,0,Math.sin(s),Math.cos(s)),this._attrPos.setXYZ(100+n,i,Math.sin(s),Math.cos(s))}let e=Math.atan2(Xn.y,Math.sqrt(Xn.x*Xn.x+Xn.z*Xn.z)),t=-Math.atan2(Xn.z,Xn.x);this.rotateZ(e),this.rotateY(t),this.scale(this._currentRadius,this._currentRadius,this._currentRadius),this.translate(this._currentOffset.x,this._currentOffset.y,this._currentOffset.z),this._attrPos.needsUpdate=!0}_buildIndex(){for(let i=0;i<34;i++){let e=(i+1)%34;this._attrIndex.setXY(i*2,i,e),this._attrIndex.setXY(68+i*2,34+i,34+e)}for(let i=0;i<32;i++){let e=(i+1)%32;this._attrIndex.setXY(136+i*2,68+i,68+e),this._attrIndex.setXY(200+i*2,100+i,100+e)}this._attrIndex.needsUpdate=!0}},Yy=class extends Qe{constructor(i){super(),this.worldScale=1,this._currentOffset=new T,this._currentNormal=new T,this._shape=i,this._attrPos=new Fe(new Float32Array(6*3),3),this.setAttribute("position",this._attrPos),this._attrIndex=new Fe(new Uint16Array(10),1),this.setIndex(this._attrIndex),this._buildIndex(),this.update()}update(){let i=!1;this._currentOffset.equals(this._shape.offset)||(this._currentOffset.copy(this._shape.offset),i=!0),this._currentNormal.equals(this._shape.normal)||(this._currentNormal.copy(this._shape.normal),i=!0),i&&this._buildPosition()}_buildPosition(){this._attrPos.setXYZ(0,-.5,-.5,0),this._attrPos.setXYZ(1,.5,-.5,0),this._attrPos.setXYZ(2,.5,.5,0),this._attrPos.setXYZ(3,-.5,.5,0),this._attrPos.setXYZ(4,0,0,0),this._attrPos.setXYZ(5,0,0,.25),this.translate(this._currentOffset.x,this._currentOffset.y,this._currentOffset.z),this.lookAt(this._currentNormal),this._attrPos.needsUpdate=!0}_buildIndex(){this._attrIndex.setXY(0,0,1),this._attrIndex.setXY(2,1,2),this._attrIndex.setXY(4,2,3),this._attrIndex.setXY(6,3,0),this._attrIndex.setXY(8,4,5),this._attrIndex.needsUpdate=!0}},Zy=class extends Qe{constructor(i){super(),this.worldScale=1,this._currentRadius=0,this._currentOffset=new T,this._shape=i,this._attrPos=new Fe(new Float32Array(32*3*3),3),this.setAttribute("position",this._attrPos),this._attrIndex=new Fe(new Uint16Array(64*3),1),this.setIndex(this._attrIndex),this._buildIndex(),this.update()}update(){let i=!1,e=this._shape.radius/this.worldScale;this._currentRadius!==e&&(this._currentRadius=e,i=!0),this._currentOffset.equals(this._shape.offset)||(this._currentOffset.copy(this._shape.offset),i=!0),i&&this._buildPosition()}_buildPosition(){for(let i=0;i<32;i++){let e=i/16*Math.PI;this._attrPos.setXYZ(i,Math.cos(e),Math.sin(e),0),this._attrPos.setXYZ(32+i,0,Math.cos(e),Math.sin(e)),this._attrPos.setXYZ(64+i,Math.sin(e),0,Math.cos(e))}this.scale(this._currentRadius,this._currentRadius,this._currentRadius),this.translate(this._currentOffset.x,this._currentOffset.y,this._currentOffset.z),this._attrPos.needsUpdate=!0}_buildIndex(){for(let i=0;i<32;i++){let e=(i+1)%32;this._attrIndex.setXY(i*2,i,e),this._attrIndex.setXY(64+i*2,32+i,32+e),this._attrIndex.setXY(128+i*2,64+i,64+e)}this._attrIndex.needsUpdate=!0}},jy=new T,Fh=class extends xt{constructor(i){if(super(),this.matrixAutoUpdate=!1,this.collider=i,this.collider.shape instanceof pp)this._geometry=new Zy(this.collider.shape);else if(this.collider.shape instanceof dp)this._geometry=new qy(this.collider.shape);else if(this.collider.shape instanceof fp)this._geometry=new Yy(this.collider.shape);else throw new Error("VRMSpringBoneColliderHelper: Unknown collider shape type detected");let e=new Xt({color:16711935,depthTest:!1,depthWrite:!1});this._line=new fn(this._geometry,e),this.add(this._line)}dispose(){this._geometry.dispose()}updateMatrixWorld(i){this.collider.updateWorldMatrix(!0,!1),this.matrix.copy(this.collider.matrixWorld);let e=this.matrix.elements;this._geometry.worldScale=jy.set(e[0],e[1],e[2]).length(),this._geometry.update(),super.updateMatrixWorld(i)}},Ky=class extends Qe{constructor(i){super(),this.worldScale=1,this._currentRadius=0,this._currentTail=new T,this._springBone=i,this._attrPos=new Fe(new Float32Array(294),3),this.setAttribute("position",this._attrPos),this._attrIndex=new Fe(new Uint16Array(194),1),this.setIndex(this._attrIndex),this._buildIndex(),this.update()}update(){let i=!1,e=this._springBone.settings.hitRadius/this.worldScale;this._currentRadius!==e&&(this._currentRadius=e,i=!0),this._currentTail.equals(this._springBone.initialLocalChildPosition)||(this._currentTail.copy(this._springBone.initialLocalChildPosition),i=!0),i&&this._buildPosition()}_buildPosition(){for(let i=0;i<32;i++){let e=i/16*Math.PI;this._attrPos.setXYZ(i,Math.cos(e),Math.sin(e),0),this._attrPos.setXYZ(32+i,0,Math.cos(e),Math.sin(e)),this._attrPos.setXYZ(64+i,Math.sin(e),0,Math.cos(e))}this.scale(this._currentRadius,this._currentRadius,this._currentRadius),this.translate(this._currentTail.x,this._currentTail.y,this._currentTail.z),this._attrPos.setXYZ(96,0,0,0),this._attrPos.setXYZ(97,this._currentTail.x,this._currentTail.y,this._currentTail.z),this._attrPos.needsUpdate=!0}_buildIndex(){for(let i=0;i<32;i++){let e=(i+1)%32;this._attrIndex.setXY(i*2,i,e),this._attrIndex.setXY(64+i*2,32+i,32+e),this._attrIndex.setXY(128+i*2,64+i,64+e)}this._attrIndex.setXY(192,96,97),this._attrIndex.needsUpdate=!0}},$y=new T,Jy=class extends xt{constructor(i){super(),this.matrixAutoUpdate=!1,this.springBone=i,this._geometry=new Ky(this.springBone);let e=new Xt({color:16776960,depthTest:!1,depthWrite:!1});this._line=new fn(this._geometry,e),this.add(this._line)}dispose(){this._geometry.dispose()}updateMatrixWorld(i){this.springBone.bone.updateWorldMatrix(!0,!1),this.matrix.copy(this.springBone.bone.matrixWorld);let e=this.matrix.elements;this._geometry.worldScale=$y.set(e[0],e[1],e[2]).length(),this._geometry.update(),super.updateMatrixWorld(i)}},Bh=class extends tt{constructor(i){super(),this.colliderMatrix=new Ee,this.shape=i}updateWorldMatrix(i,e){super.updateWorldMatrix(i,e),Qy(this.colliderMatrix,this.matrixWorld,this.shape.offset)}};function Qy(i,e,t){let n=e.elements;i.copy(e),t&&(i.elements[12]=n[0]*t.x+n[4]*t.y+n[8]*t.z+n[12],i.elements[13]=n[1]*t.x+n[5]*t.y+n[9]*t.z+n[13],i.elements[14]=n[2]*t.x+n[6]*t.y+n[10]*t.z+n[14])}var eM=new Ee;function tM(i){return i.invert?i.invert():i.getInverse(eM.copy(i)),i}var nM=class{constructor(i){this._inverseCache=new Ee,this._shouldUpdateInverse=!0,this.matrix=i;let e={set:(t,n,s)=>(this._shouldUpdateInverse=!0,t[n]=s,!0)};this._originalElements=i.elements,i.elements=new Proxy(i.elements,e)}get inverse(){return this._shouldUpdateInverse&&(tM(this._inverseCache.copy(this.matrix)),this._shouldUpdateInverse=!1),this._inverseCache}revert(){this.matrix.elements=this._originalElements}},Hh=new Ee,Qs=new T,io=new T,so=new T,ro=new T,iM=new Ee,sM=class{constructor(i,e,t={},n=[]){this._currentTail=new T,this._prevTail=new T,this._boneAxis=new T,this._worldSpaceBoneLength=0,this._center=null,this._initialLocalMatrix=new Ee,this._initialLocalRotation=new Me,this._initialLocalChildPosition=new T;var s,r,o,a,l,c;this.bone=i,this.bone.matrixAutoUpdate=!1,this.child=e,this.settings={hitRadius:(s=t.hitRadius)!=null?s:0,stiffness:(r=t.stiffness)!=null?r:1,gravityPower:(o=t.gravityPower)!=null?o:0,gravityDir:(l=(a=t.gravityDir)==null?void 0:a.clone())!=null?l:new T(0,-1,0),dragForce:(c=t.dragForce)!=null?c:.4},this.colliderGroups=n}get dependencies(){let i=new Set,e=this.bone.parent;e&&i.add(e);for(let t=0;t<this.colliderGroups.length;t++)for(let n=0;n<this.colliderGroups[t].colliders.length;n++)i.add(this.colliderGroups[t].colliders[n]);return i}get center(){return this._center}set center(i){var e;(e=this._center)!=null&&e.userData.inverseCacheProxy&&(this._center.userData.inverseCacheProxy.revert(),delete this._center.userData.inverseCacheProxy),this._center=i,this._center&&(this._center.userData.inverseCacheProxy||(this._center.userData.inverseCacheProxy=new nM(this._center.matrixWorld)))}get initialLocalChildPosition(){return this._initialLocalChildPosition}get _parentMatrixWorld(){return this.bone.parent?this.bone.parent.matrixWorld:Hh}setInitState(){this._initialLocalMatrix.copy(this.bone.matrix),this._initialLocalRotation.copy(this.bone.quaternion),this.child?this._initialLocalChildPosition.copy(this.child.position):this._initialLocalChildPosition.copy(this.bone.position).normalize().multiplyScalar(.07);let i=this._getMatrixWorldToCenter();this.bone.localToWorld(this._currentTail.copy(this._initialLocalChildPosition)).applyMatrix4(i),this._prevTail.copy(this._currentTail),this._boneAxis.copy(this._initialLocalChildPosition).normalize()}reset(){this.bone.quaternion.copy(this._initialLocalRotation),this.bone.updateMatrix(),this.bone.matrixWorld.multiplyMatrices(this._parentMatrixWorld,this.bone.matrix);let i=this._getMatrixWorldToCenter();this.bone.localToWorld(this._currentTail.copy(this._initialLocalChildPosition)).applyMatrix4(i),this._prevTail.copy(this._currentTail)}update(i){if(i<=0)return;this._calcWorldSpaceBoneLength();let e=io.copy(this._boneAxis).transformDirection(this._initialLocalMatrix).transformDirection(this._parentMatrixWorld);ro.copy(this._currentTail).add(Qs.subVectors(this._currentTail,this._prevTail).multiplyScalar(1-this.settings.dragForce)).applyMatrix4(this._getMatrixCenterToWorld()).addScaledVector(e,this.settings.stiffness*i).addScaledVector(this.settings.gravityDir,this.settings.gravityPower*i),so.setFromMatrixPosition(this.bone.matrixWorld),ro.sub(so).normalize().multiplyScalar(this._worldSpaceBoneLength).add(so),this._collision(ro),this._prevTail.copy(this._currentTail),this._currentTail.copy(ro).applyMatrix4(this._getMatrixWorldToCenter());let t=iM.multiplyMatrices(this._parentMatrixWorld,this._initialLocalMatrix).invert();this.bone.quaternion.setFromUnitVectors(this._boneAxis,Qs.copy(ro).applyMatrix4(t).normalize()).premultiply(this._initialLocalRotation),this.bone.updateMatrix(),this.bone.matrixWorld.multiplyMatrices(this._parentMatrixWorld,this.bone.matrix)}_collision(i){for(let e=0;e<this.colliderGroups.length;e++)for(let t=0;t<this.colliderGroups[e].colliders.length;t++){let n=this.colliderGroups[e].colliders[t],s=n.shape.calculateCollision(n.colliderMatrix,i,this.settings.hitRadius,Qs);if(s<0){i.addScaledVector(Qs,-s),i.sub(so);let r=i.length();i.multiplyScalar(this._worldSpaceBoneLength/r).add(so)}}}_calcWorldSpaceBoneLength(){Qs.setFromMatrixPosition(this.bone.matrixWorld),this.child?io.setFromMatrixPosition(this.child.matrixWorld):(io.copy(this._initialLocalChildPosition),io.applyMatrix4(this.bone.matrixWorld)),this._worldSpaceBoneLength=Qs.sub(io).length()}_getMatrixCenterToWorld(){return this._center?this._center.matrixWorld:Hh}_getMatrixWorldToCenter(){return this._center?this._center.userData.inverseCacheProxy.inverse:Hh}};function rM(i,e){let t=[],n=i;for(;n!==null;)t.unshift(n),n=n.parent;t.forEach(s=>{e(s)})}function qh(i,e){i.children.forEach(t=>{e(t)||qh(t,e)})}function oM(i){var e;let t=new Map;for(let n of i){let s=n;do{let r=((e=t.get(s))!=null?e:0)+1;if(r===i.size)return s;t.set(s,r),s=s.parent}while(s!==null)}return null}var Xf=class{constructor(){this._joints=new Set,this._sortedJoints=[],this._hasWarnedCircularDependency=!1,this._ancestors=[],this._objectSpringBonesMap=new Map,this._isSortedJointsDirty=!1,this._relevantChildrenUpdated=this._relevantChildrenUpdated.bind(this)}get joints(){return this._joints}get springBones(){return console.warn("VRMSpringBoneManager: springBones is deprecated. use joints instead."),this._joints}get colliderGroups(){let i=new Set;return this._joints.forEach(e=>{e.colliderGroups.forEach(t=>{i.add(t)})}),Array.from(i)}get colliders(){let i=new Set;return this.colliderGroups.forEach(e=>{e.colliders.forEach(t=>{i.add(t)})}),Array.from(i)}addJoint(i){this._joints.add(i);let e=this._objectSpringBonesMap.get(i.bone);e==null&&(e=new Set,this._objectSpringBonesMap.set(i.bone,e)),e.add(i),this._isSortedJointsDirty=!0}addSpringBone(i){console.warn("VRMSpringBoneManager: addSpringBone() is deprecated. use addJoint() instead."),this.addJoint(i)}deleteJoint(i){this._joints.delete(i),this._objectSpringBonesMap.get(i.bone).delete(i),this._isSortedJointsDirty=!0}deleteSpringBone(i){console.warn("VRMSpringBoneManager: deleteSpringBone() is deprecated. use deleteJoint() instead."),this.deleteJoint(i)}setInitState(){this._sortJoints();for(let i=0;i<this._sortedJoints.length;i++){let e=this._sortedJoints[i];e.bone.updateMatrix(),e.bone.updateWorldMatrix(!1,!1),e.setInitState()}}reset(){this._sortJoints();for(let i=0;i<this._sortedJoints.length;i++){let e=this._sortedJoints[i];e.bone.updateMatrix(),e.bone.updateWorldMatrix(!1,!1),e.reset()}}update(i){this._sortJoints();for(let e=0;e<this._ancestors.length;e++)this._ancestors[e].updateWorldMatrix(e===0,!1);for(let e=0;e<this._sortedJoints.length;e++){let t=this._sortedJoints[e];t.bone.updateMatrix(),t.bone.updateWorldMatrix(!1,!1),t.update(i),qh(t.bone,this._relevantChildrenUpdated)}}_sortJoints(){if(!this._isSortedJointsDirty)return;let i=[],e=new Set,t=new Set,n=new Set;for(let r of this._joints)this._insertJointSort(r,e,t,i,n);this._sortedJoints=i;let s=oM(n);this._ancestors=[],s&&(this._ancestors.push(s),qh(s,r=>{var o,a;return((a=(o=this._objectSpringBonesMap.get(r))==null?void 0:o.size)!=null?a:0)>0?!0:(this._ancestors.push(r),!1)})),this._isSortedJointsDirty=!1}_insertJointSort(i,e,t,n,s){if(t.has(i))return;if(e.has(i)){this._hasWarnedCircularDependency||(console.warn("VRMSpringBoneManager: Circular dependency detected"),this._hasWarnedCircularDependency=!0);return}e.add(i);let r=i.dependencies;for(let o of r){let a=!1,l=null;rM(o,c=>{let h=this._objectSpringBonesMap.get(c);if(h)for(let u of h)a=!0,this._insertJointSort(u,e,t,n,s);else a||(l=c)}),l&&s.add(l)}n.push(i),t.add(i)}_relevantChildrenUpdated(i){var e,t;return((t=(e=this._objectSpringBonesMap.get(i))==null?void 0:e.size)!=null?t:0)>0?!0:(i.updateWorldMatrix(!1,!1),!1)}},qf="VRMC_springBone_extended_collider",aM=new Set(["1.0","1.0-beta"]),lM=new Set(["1.0"]),mp=class tr{get name(){return tr.EXTENSION_NAME}constructor(e,t){var n;this.parser=e,this.jointHelperRoot=t?.jointHelperRoot,this.colliderHelperRoot=t?.colliderHelperRoot,this.useExtendedColliders=(n=t?.useExtendedColliders)!=null?n:!0}afterRoot(e){return fl(this,null,function*(){e.userData.vrmSpringBoneManager=yield this._import(e)})}_import(e){return fl(this,null,function*(){let t=yield this._v1Import(e);if(t!=null)return t;let n=yield this._v0Import(e);return n??null})}_v1Import(e){return fl(this,null,function*(){var t,n,s,r,o;let a=e.parser.json;if(!(((t=a.extensionsUsed)==null?void 0:t.indexOf(tr.EXTENSION_NAME))!==-1))return null;let c=new Xf,h=yield e.parser.getDependencies("node"),u=(n=a.extensions)==null?void 0:n[tr.EXTENSION_NAME];if(!u)return null;let d=u.specVersion;if(!aM.has(d))return console.warn(`VRMSpringBoneLoaderPlugin: Unknown ${tr.EXTENSION_NAME} specVersion "${d}"`),null;let f=(s=u.colliders)==null?void 0:s.map((_,m)=>{var p,b,E,v,A,R,C,L,S,M,P,H,V,z,Z;let G=h[_.node];if(G==null)return console.warn(`VRMSpringBoneLoaderPlugin: The collider #${m} attempted to use the node #${_.node} but not found`),null;let $=_.shape,k=(p=_.extensions)==null?void 0:p[qf];if(this.useExtendedColliders&&k!=null){let oe=k.specVersion;if(!lM.has(oe))console.warn(`VRMSpringBoneLoaderPlugin: Unknown ${qf} specVersion "${oe}". Fallbacking to the ${tr.EXTENSION_NAME} definition`);else{let ie=k.shape;if(ie.sphere)return this._importSphereCollider(G,{offset:new T().fromArray((b=ie.sphere.offset)!=null?b:[0,0,0]),radius:(E=ie.sphere.radius)!=null?E:0,inside:(v=ie.sphere.inside)!=null?v:!1});if(ie.capsule)return this._importCapsuleCollider(G,{offset:new T().fromArray((A=ie.capsule.offset)!=null?A:[0,0,0]),radius:(R=ie.capsule.radius)!=null?R:0,tail:new T().fromArray((C=ie.capsule.tail)!=null?C:[0,0,0]),inside:(L=ie.capsule.inside)!=null?L:!1});if(ie.plane)return this._importPlaneCollider(G,{offset:new T().fromArray((S=ie.plane.offset)!=null?S:[0,0,0]),normal:new T().fromArray((M=ie.plane.normal)!=null?M:[0,0,1])})}}if($.sphere)return this._importSphereCollider(G,{offset:new T().fromArray((P=$.sphere.offset)!=null?P:[0,0,0]),radius:(H=$.sphere.radius)!=null?H:0,inside:!1});if($.capsule)return this._importCapsuleCollider(G,{offset:new T().fromArray((V=$.capsule.offset)!=null?V:[0,0,0]),radius:(z=$.capsule.radius)!=null?z:0,tail:new T().fromArray((Z=$.capsule.tail)!=null?Z:[0,0,0]),inside:!1});throw new Error(`VRMSpringBoneLoaderPlugin: The collider #${m} has no valid shape`)}),g=(r=u.colliderGroups)==null?void 0:r.map((_,m)=>{var p;return{colliders:((p=_.colliders)!=null?p:[]).flatMap(E=>{let v=f?.[E];return v??(console.warn(`VRMSpringBoneLoaderPlugin: The colliderGroup #${m} attempted to use a collider #${E} but not found`),[])}),name:_.name}});return(o=u.springs)==null||o.forEach((_,m)=>{var p;let b=_.joints,E=(p=_.colliderGroups)==null?void 0:p.map(R=>{let C=g?.[R];if(C==null)throw new Error(`VRMSpringBoneLoaderPlugin: The spring #${m} attempted to use a colliderGroup ${R} but not found`);return C}),v=_.center!=null?h[_.center]:void 0,A;b.forEach(R=>{if(A){let C=A.node,L=h[C],S=R.node,M=h[S],P={hitRadius:A.hitRadius,dragForce:A.dragForce,gravityPower:A.gravityPower,stiffness:A.stiffness,gravityDir:A.gravityDir!=null?new T().fromArray(A.gravityDir):void 0},H=this._importJoint(L,M,P,E);v&&(H.center=v),c.addJoint(H)}A=R})}),c.setInitState(),c})}_v0Import(e){return fl(this,null,function*(){var t,n,s;let r=e.parser.json;if(!(((t=r.extensionsUsed)==null?void 0:t.indexOf("VRM"))!==-1))return null;let a=(n=r.extensions)==null?void 0:n.VRM,l=a?.secondaryAnimation;if(!l)return null;let c=l?.boneGroups;if(!c)return null;let h=new Xf,u=yield e.parser.getDependencies("node"),d=(s=l.colliderGroups)==null?void 0:s.map(f=>{var g;let _=u[f.node];return{colliders:((g=f.colliders)!=null?g:[]).map((p,b)=>{var E,v,A;let R=new T(0,0,0);return p.offset&&R.set((E=p.offset.x)!=null?E:0,(v=p.offset.y)!=null?v:0,p.offset.z?-p.offset.z:0),this._importSphereCollider(_,{offset:R,radius:(A=p.radius)!=null?A:0,inside:!1})})}});return c?.forEach((f,g)=>{let _=f.bones;_&&_.forEach(m=>{var p,b,E,v;let A=u[m],R=new T;f.gravityDir?R.set((p=f.gravityDir.x)!=null?p:0,(b=f.gravityDir.y)!=null?b:0,(E=f.gravityDir.z)!=null?E:0):R.set(0,-1,0);let C=f.center!=null?u[f.center]:void 0,L={hitRadius:f.hitRadius,dragForce:f.dragForce,gravityPower:f.gravityPower,stiffness:f.stiffiness,gravityDir:R},S=(v=f.colliderGroups)==null?void 0:v.map(M=>{let P=d?.[M];if(P==null)throw new Error(`VRMSpringBoneLoaderPlugin: The spring #${g} attempted to use a colliderGroup ${M} but not found`);return P});A.traverse(M=>{var P;let H=(P=M.children[0])!=null?P:null,V=this._importJoint(M,H,L,S);C&&(V.center=C),h.addJoint(V)})})}),e.scene.updateMatrixWorld(),h.setInitState(),h})}_importJoint(e,t,n,s){let r=new sM(e,t,n,s);if(this.jointHelperRoot){let o=new Jy(r);this.jointHelperRoot.add(o),o.renderOrder=this.jointHelperRoot.renderOrder}return r}_importSphereCollider(e,t){let n=new pp(t),s=new Bh(n);if(e.add(s),this.colliderHelperRoot){let r=new Fh(s);this.colliderHelperRoot.add(r),r.renderOrder=this.colliderHelperRoot.renderOrder}return s}_importCapsuleCollider(e,t){let n=new dp(t),s=new Bh(n);if(e.add(s),this.colliderHelperRoot){let r=new Fh(s);this.colliderHelperRoot.add(r),r.renderOrder=this.colliderHelperRoot.renderOrder}return s}_importPlaneCollider(e,t){let n=new fp(t),s=new Bh(n);if(e.add(s),this.colliderHelperRoot){let r=new Fh(s);this.colliderHelperRoot.add(r),r.renderOrder=this.colliderHelperRoot.renderOrder}return s}};mp.EXTENSION_NAME="VRMC_springBone";var cM=mp,gp=class{get name(){return"VRMLoaderPlugin"}constructor(i,e){var t,n,s,r,o,a,l,c,h,u;this.parser=i;let d=e?.helperRoot,f=e?.autoUpdateHumanBones;this.expressionPlugin=(t=e?.expressionPlugin)!=null?t:new w0(i),this.firstPersonPlugin=(n=e?.firstPersonPlugin)!=null?n:new R0(i),this.humanoidPlugin=(s=e?.humanoidPlugin)!=null?s:new N0(i,{helperRoot:d,autoUpdateHumanBones:f}),this.lookAtPlugin=(r=e?.lookAtPlugin)!=null?r:new K0(i,{helperRoot:d}),this.metaPlugin=(o=e?.metaPlugin)!=null?o:new Q0(i),this.mtoonMaterialPlugin=(a=e?.mtoonMaterialPlugin)!=null?a:new py(i),this.materialsHDREmissiveMultiplierPlugin=(l=e?.materialsHDREmissiveMultiplierPlugin)!=null?l:new gy(i),this.materialsV0CompatPlugin=(c=e?.materialsV0CompatPlugin)!=null?c:new Ey(i),this.springBonePlugin=(h=e?.springBonePlugin)!=null?h:new cM(i,{colliderHelperRoot:d,jointHelperRoot:d}),this.nodeConstraintPlugin=(u=e?.nodeConstraintPlugin)!=null?u:new Wy(i,{helperRoot:d})}beforeRoot(){return hl(this,null,function*(){yield this.materialsV0CompatPlugin.beforeRoot(),yield this.mtoonMaterialPlugin.beforeRoot()})}loadMesh(i){return hl(this,null,function*(){return yield this.mtoonMaterialPlugin.loadMesh(i)})}getMaterialType(i){let e=this.mtoonMaterialPlugin.getMaterialType(i);return e??null}extendMaterialParams(i,e){return hl(this,null,function*(){yield this.materialsHDREmissiveMultiplierPlugin.extendMaterialParams(i,e),yield this.mtoonMaterialPlugin.extendMaterialParams(i,e)})}afterRoot(i){return hl(this,null,function*(){yield this.metaPlugin.afterRoot(i),yield this.humanoidPlugin.afterRoot(i),yield this.expressionPlugin.afterRoot(i),yield this.lookAtPlugin.afterRoot(i),yield this.firstPersonPlugin.afterRoot(i),yield this.springBonePlugin.afterRoot(i),yield this.nodeConstraintPlugin.afterRoot(i),yield this.mtoonMaterialPlugin.afterRoot(i);let e=i.userData.vrmMeta,t=i.userData.vrmHumanoid;if(e&&t){let n=new ty({scene:i.scene,expressionManager:i.userData.vrmExpressionManager,firstPerson:i.userData.vrmFirstPerson,humanoid:t,lookAt:i.userData.vrmLookAt,meta:e,materials:i.userData.vrmMToonMaterials,springBoneManager:i.userData.vrmSpringBoneManager,nodeConstraintManager:i.userData.vrmNodeConstraintManager});i.userData.vrm=n}})}};function hM(i){let e=new Set;return i.traverse(t=>{if(!t.isMesh)return;let n=t;e.add(n)}),e}function Yf(i,e,t){if(e.size===1){let o=e.values().next().value;if(o.weight===1)return i[o.index]}let n=new Float32Array(i[0].count*3),s=0;if(t)s=1;else for(let o of e)s+=o.weight;for(let o of e){let a=i[o.index],l=o.weight/s;for(let c=0;c<a.count;c++)n[c*3+0]+=a.getX(c)*l,n[c*3+1]+=a.getY(c)*l,n[c*3+2]+=a.getZ(c)*l}return new Fe(n,3)}function uM(i){var e;let t=hM(i.scene),n=new Map,s=(e=i.expressionManager)==null?void 0:e.expressionMap;if(s!=null)for(let[r,o]of Object.entries(s)){let a=new Set;for(let l of o.binds)if(l instanceof _l){if(l.weight!==0)for(let c of l.primitives){let h=n.get(c);h==null&&(h=new Map,n.set(c,h));let u=h.get(r);u==null&&(u=new Set,h.set(r,u)),u.add(l)}a.add(l)}for(let l of a)o.deleteBind(l)}for(let r of t){let o=n.get(r);if(o==null)continue;let a=r.geometry.morphAttributes;r.geometry.morphAttributes={};let l=r.geometry.clone();r.geometry=l;let c=l.morphTargetsRelative,h=a.position!=null,u=a.normal!=null,d={},f={},g=[];if(h||u){h&&(d.position=[]),u&&(d.normal=[]);let _=0;for(let[m,p]of o)h&&(d.position[_]=Yf(a.position,p,c)),u&&(d.normal[_]=Yf(a.normal,p,c)),s?.[m].addBind(new _l({index:_,weight:1,primitives:[r]})),f[m]=_,g.push(0),_++}l.morphAttributes=d,r.morphTargetDictionary=f,r.morphTargetInfluences=g}}function vl(i,e,t){if(i.getComponent)return i.getComponent(e,t);{let n=i.array[e*i.itemSize+t];return i.normalized&&(n=je.denormalize(n,i.array)),n}}function _p(i,e,t,n){i.setComponent?i.setComponent(e,t,n):(i.normalized&&(n=je.normalize(n,i.array)),i.array[e*i.itemSize+t]=n)}function dM(i){var e;let t=fM(i),n=new Set;for(let u of t)n.has(u.geometry)&&(u.geometry=vM(u.geometry)),n.add(u.geometry);let s=new Map;for(let u of n){let d=u.getAttribute("skinIndex"),f=(e=s.get(d))!=null?e:new Map;s.set(d,f);let g=u.getAttribute("skinWeight"),_=pM(d,g);f.set(g,_)}let r=new Map;for(let u of t){let d=mM(u,s);r.set(u,d)}let o=[];for(let[u,d]of r){let f=!1;for(let g of o)if(gM(d,g.boneInverseMap)){f=!0,g.meshes.add(u);for(let[m,p]of d)g.boneInverseMap.set(m,p);break}f||o.push({boneInverseMap:d,meshes:new Set([u])})}let a=new Map,l=new Vh,c=new Vh,h=new Vh;for(let u of o){let{boneInverseMap:d,meshes:f}=u,g=Array.from(d.keys()),_=Array.from(d.values()),m=new wn(g,_),p=c.getOrCreate(m);for(let b of f){let E=b.geometry.getAttribute("skinIndex"),v=l.getOrCreate(E),A=b.skeleton.bones,R=A.map(S=>h.getOrCreate(S)).join(","),C=`${v};${p};${R}`,L=a.get(C);L==null&&(L=E.clone(),_M(L,A,g),a.set(C,L)),b.geometry.setAttribute("skinIndex",L)}for(let b of f)b.bind(m,new Ee)}}function fM(i){let e=new Set;return i.traverse(t=>{if(!t.isSkinnedMesh)return;let n=t;e.add(n)}),e}function pM(i,e){let t=new Set;for(let n=0;n<i.count;n++)for(let s=0;s<i.itemSize;s++){let r=vl(i,n,s);vl(e,n,s)!==0&&t.add(r)}return t}function mM(i,e){let t=new Map,n=i.skeleton,s=i.geometry,r=s.getAttribute("skinIndex"),o=s.getAttribute("skinWeight"),a=e.get(r),l=a?.get(o);if(!l)throw new Error("Unreachable. attributeUsedIndexSetMap does not know the skin index attribute or the skin weight attribute.");for(let c of l)t.set(n.bones[c],n.boneInverses[c]);return t}function gM(i,e){for(let[t,n]of i.entries()){let s=e.get(t);if(s!=null&&!xM(n,s))return!1}return!0}function _M(i,e,t){let n=new Map;for(let r of e)n.set(r,n.size);let s=new Map;for(let[r,o]of t.entries()){let a=n.get(o);s.set(a,r)}for(let r=0;r<i.count;r++)for(let o=0;o<i.itemSize;o++){let a=vl(i,r,o),l=s.get(a);_p(i,r,o,l)}i.needsUpdate=!0}function xM(i,e,t){if(t=t||1e-4,i.elements.length!=e.elements.length)return!1;for(let n=0,s=i.elements.length;n<s;n++)if(Math.abs(i.elements[n]-e.elements[n])>t)return!1;return!0}var Vh=class{constructor(){this._objectIndexMap=new Map,this._index=0}get(i){return this._objectIndexMap.get(i)}getOrCreate(i){let e=this._objectIndexMap.get(i);return e==null&&(e=this._index,this._objectIndexMap.set(i,e),this._index++),e}};function vM(i){var e,t,n,s;let r=new Qe;r.name=i.name,r.setIndex(i.index);for(let[o,a]of Object.entries(i.attributes))r.setAttribute(o,a);for(let[o,a]of Object.entries(i.morphAttributes)){let l=o;r.morphAttributes[l]=a.concat()}r.morphTargetsRelative=i.morphTargetsRelative,r.groups=[];for(let o of i.groups)r.addGroup(o.start,o.count,o.materialIndex);return r.boundingSphere=(t=(e=i.boundingSphere)==null?void 0:e.clone())!=null?t:null,r.boundingBox=(s=(n=i.boundingBox)==null?void 0:n.clone())!=null?s:null,r.drawRange.start=i.drawRange.start,r.drawRange.count=i.drawRange.count,r.userData=i.userData,r}function Zf(i){if(Object.values(i).forEach(e=>{e?.isTexture&&e.dispose()}),i.isShaderMaterial){let e=i.uniforms;e&&Object.values(e).forEach(t=>{let n=t.value;n?.isTexture&&n.dispose()})}i.dispose()}function yM(i){let e=i.geometry;e&&e.dispose();let t=i.skeleton;t&&t.dispose();let n=i.material;n&&(Array.isArray(n)?n.forEach(s=>Zf(s)):n&&Zf(n))}function MM(i){i.traverse(yM)}function SM(i,e){var t,n;console.warn("VRMUtils.removeUnnecessaryJoints: removeUnnecessaryJoints is deprecated. Use combineSkeletons instead. combineSkeletons contributes more to the performance improvement. This function will be removed in the next major version.");let s=(t=e?.experimentalSameBoneCounts)!=null?t:!1,r=[];i.traverse(l=>{l.type==="SkinnedMesh"&&r.push(l)});let o=new Map,a=0;for(let l of r){let h=l.geometry.getAttribute("skinIndex");if(o.has(h))continue;let u=new Map,d=new Map;for(let f=0;f<h.count;f++)for(let g=0;g<h.itemSize;g++){let _=vl(h,f,g),m=u.get(_);m==null&&(m=u.size,u.set(_,m),d.set(m,_)),_p(h,f,g,m)}h.needsUpdate=!0,o.set(h,d),a=Math.max(a,u.size)}for(let l of r){let h=l.geometry.getAttribute("skinIndex"),u=o.get(h),d=[],f=[],g=s?a:u.size;for(let m=0;m<g;m++){let p=(n=u.get(m))!=null?n:0;d.push(l.skeleton.bones[p]),f.push(l.skeleton.boneInverses[p])}let _=new wn(d,f);l.bind(_,new Ee)}}function EM(i){let e=new Map;i.traverse(t=>{var n,s,r,o;if(!t.isMesh)return;let a=t,l=a.geometry,c=l.index;if(c==null)return;let h=e.get(l);if(h!=null){a.geometry=h;return}let u=Object.values(l.attributes)[0].count,d=new Array(u),f=0,g=c.array;for(let v=0;v<g.length;v++){let A=g[v];d[A]||(d[A]=!0,f++)}if(f===u)return;let _=[],m=[],p=0;for(let v=0;v<d.length;v++)if(d[v]){let A=p++;_[v]=A,m[A]=v}let b=new Qe;b.name=l.name,b.morphTargetsRelative=l.morphTargetsRelative,l.groups.forEach(v=>{b.addGroup(v.start,v.count,v.materialIndex)}),b.boundingBox=(s=(n=l.boundingBox)==null?void 0:n.clone())!=null?s:null,b.boundingSphere=(o=(r=l.boundingSphere)==null?void 0:r.clone())!=null?o:null,b.setDrawRange(l.drawRange.start,l.drawRange.count),b.userData=l.userData,e.set(l,b);{let v=c.array,A=new v.constructor(v.length);for(let R=0;R<v.length;R++){let C=v[R],L=_[C];A[R]=L}b.setIndex(new Fe(A,1,!1))}Object.keys(l.attributes).forEach(v=>{let A=l.attributes[v];if(A.isInterleavedBufferAttribute)throw new Error("removeUnnecessaryVertices: InterleavedBufferAttribute is not supported");let R=A.array,{itemSize:C,normalized:L}=A,S=new R.constructor(m.length*C);m.forEach((M,P)=>{for(let H=0;H<C;H++)S[P*C+H]=R[M*C+H]}),b.setAttribute(v,new Fe(S,C,L))});let E=!0;for(let[v,A]of Object.entries(l.morphAttributes)){let R=v;b.morphAttributes[R]=[];for(let C=0;C<A.length;C++){let L=A[C];if(L.isInterleavedBufferAttribute)throw new Error("removeUnnecessaryVertices: InterleavedBufferAttribute is not supported");let S=L.array,{itemSize:M,normalized:P}=L,H=new S.constructor(m.length*M);m.forEach((V,z)=>{for(let Z=0;Z<M;Z++)H[z*M+Z]=S[V*M+Z]}),E=E&&H.every(V=>V===0),b.morphAttributes[R][C]=new Fe(H,M,P)}}E&&(b.morphAttributes={}),a.geometry=b}),Array.from(e.keys()).forEach(t=>{t.dispose()})}function TM(i){var e;((e=i.meta)==null?void 0:e.metaVersion)==="0"&&(i.scene.rotation.y=Math.PI)}var In=class{constructor(){}};In.combineMorphs=uM;In.combineSkeletons=dM;In.deepDispose=MM;In.removeUnnecessaryJoints=SM;In.removeUnnecessaryVertices=EM;In.rotateVRM0=TM;
+var C2_QUALITY_PROFILES = {
+  HIGH: {
+    name: "HIGH",
+    resolutionScale: 1.0,
+    maxDpr: 2.0,
+    antialias: true,
+    powerPreference: "high-performance",
+    precision: "highp",
+    maxFps: 60,
+    shadowQuality: "high",
+    shadowMapSize: 1024,
+    textureQuality: "high",
+    maxTextureSize: 2048,
+    lightingQuality: "high",
+    postProcessing: "enabled"
+  },
+  MEDIUM: {
+    name: "MEDIUM",
+    resolutionScale: 0.78,
+    maxDpr: 1.5,
+    antialias: true,
+    powerPreference: "default",
+    precision: "mediump",
+    maxFps: 45,
+    shadowQuality: "medium",
+    shadowMapSize: 512,
+    textureQuality: "medium",
+    maxTextureSize: 1024,
+    lightingQuality: "balanced",
+    postProcessing: "limited"
+  },
+  LOW: {
+    name: "LOW",
+    resolutionScale: 0.58,
+    maxDpr: 1.0,
+    antialias: false,
+    powerPreference: "low-power",
+    precision: "mediump",
+    maxFps: 30,
+    shadowQuality: "disabled",
+    shadowMapSize: 0,
+    textureQuality: "low",
+    maxTextureSize: 512,
+    lightingQuality: "simple",
+    postProcessing: "disabled"
+  }
+};
+
+function normQuality(q) {
+  var k = String(q || "MEDIUM").toUpperCase();
+  return C2_QUALITY_PROFILES[k] ? k : "MEDIUM";
+}
+
+var params = new URLSearchParams(window.location.search);
+var activeQuality = normQuality(params.get("quality") || "MEDIUM");
+var activeUrl = params.get("avatar") || "./sample_avatar.vrm";
+var activeName = params.get("avatarName") || "sample_avatar.vrm";
+
+var stageEl = null;
+var loadingEl = null;
+
+var renderer = null;
+var scene = null;
+var camera = null;
+var controls = null;
+var hemiLight = null;
+var keyLight = null;
+var rimLight = null;
+var shadowPlane = null;
+var resizeObserver = null;
+
+var currentVrm = null;
+var currentTexMax = 2048;
+var currentVrmVersion = "";
+var lastLoadDurationMs = 0;
+var initStatus = "Initializing";
+var lastErrorMessage = "";
+
+var mouthRms = 0;
+var mouthSmooth = 0;
+var mouthFloor = 0.08;
+var isSpeaking = false;
+var nextBlinkIn = 2.4;
+var blinkTimer = -1;
+var idleTime = 0;
+
+var camDefaultPos = new T(0, 1.32, 1.85);
+var camDefaultTarget = new T(0, 1.18, 0);
+var camClock = new kr();
+
+var rafId = null;
+var lastFrameMs = 0;
+var fpsCounter = 0;
+var fpsWindowStart = performance.now();
+var measuredFps = 0;
+var hostPaused = false;
+var contextLost = false;
+var disposed = false;
+
+var activeLoadSeq = 0;
+var activeAbortController = null;
+var activeTimeoutId = null;
+var LOADING_TIMEOUT_MS = 25000;
+
+function getProfile() {
+  return C2_QUALITY_PROFILES[activeQuality] || C2_QUALITY_PROFILES.MEDIUM;
+}
+
+function getEffectivePixelRatio(profile) {
+  var dpr = window.devicePixelRatio || 1;
+  return Math.max(0.5, Math.min(dpr, profile.maxDpr) * profile.resolutionScale);
+}
+
+function getStageSize() {
+  var w = (stageEl && stageEl.clientWidth) || window.innerWidth || 360;
+  var h = (stageEl && stageEl.clientHeight) || window.innerHeight || 640;
+  return { width: Math.max(1, w), height: Math.max(1, h) };
+}
+
+function notifyNativeAvatarState(status, extra) {
+  initStatus = status;
+  try {
+    window.AndroidBridge && window.AndroidBridge.onAvatarStatus && window.AndroidBridge.onAvatarStatus(status);
+  } catch (e) {}
+  try {
+    if (window.c2Native && typeof window.c2Native.onAvatarLifecycle === "function") {
+      window.c2Native.onAvatarLifecycle(status, extra || {});
+    }
+  } catch (e) {}
+}
+
+function setLoadingUi(visible, text, isError) {
+  if (!loadingEl) loadingEl = document.getElementById("loading");
+  if (loadingEl) {
+    loadingEl.style.display = visible ? "flex" : "none";
+    var label = loadingEl.querySelector("[data-loading-text]") || loadingEl;
+    if (label && text !== undefined) label.textContent = text;
+    loadingEl.dataset.state = isError ? "error" : (visible ? "loading" : "ready");
+  }
+  try {
+    if (window.c2Native && typeof window.c2Native.onAvatarUiState === "function") {
+      window.c2Native.onAvatarUiState(visible, text || "", !!isError);
+    }
+  } catch (e) {}
+}
+
+function shouldRunLoop() {
+  return !disposed && !hostPaused && !contextLost && !document.hidden && !!renderer && !!scene && !!camera;
+}
+
+function stopLoop() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+}
+
+function startLoop() {
+  if (!shouldRunLoop() || rafId !== null) return;
+  camClock.getDelta();
+  rafId = requestAnimationFrame(renderTick);
+}
+
+function updateCanvasSize() {
+  if (!renderer || !camera) return;
+  var sz = getStageSize();
+  camera.aspect = sz.width / sz.height;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(getEffectivePixelRatio(getProfile()));
+  renderer.setSize(sz.width, sz.height, false);
+  renderer.domElement.style.width = "100%";
+  renderer.domElement.style.height = "100%";
+  renderer.domElement.style.display = "block";
+}
+
+function disposeControls() {
+  if (controls) {
+    try { controls.dispose(); } catch (e) {}
+    controls = null;
+  }
+}
+
+function configureLighting() {
+  if (!scene) return;
+  var profile = getProfile();
+  if (!hemiLight) {
+    hemiLight = new Or(0xffffff, 0x3a3a40, 1.35);
+    scene.add(hemiLight);
+  }
+  if (!keyLight) {
+    keyLight = new Si(0xffffff, 1.7);
+    keyLight.position.set(1.15, 1.9, 1.5);
+    scene.add(keyLight);
+  }
+  if (!rimLight) {
+    rimLight = new Si(0xdbeafe, 0.7);
+    rimLight.position.set(-1.2, 1.4, -1.4);
+    scene.add(rimLight);
+  }
+  if (!shadowPlane) {
+    var planeGeo = new zi(4, 4);
+    var planeMat = new Lr({ opacity: 0.18 });
+    shadowPlane = new Mt(planeGeo, planeMat);
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = 0;
+    shadowPlane.receiveShadow = true;
+    scene.add(shadowPlane);
+  }
+
+  if (profile.lightingQuality === "high") {
+    hemiLight.intensity = 1.35;
+    keyLight.intensity = 1.8;
+    rimLight.visible = true;
+    rimLight.intensity = 0.75;
+  } else if (profile.lightingQuality === "balanced") {
+    hemiLight.intensity = 1.4;
+    keyLight.intensity = 1.65;
+    rimLight.visible = true;
+    rimLight.intensity = 0.45;
+  } else {
+    hemiLight.intensity = 1.55;
+    keyLight.intensity = 1.55;
+    rimLight.visible = false;
+  }
+
+  var shadowsOn = profile.shadowQuality !== "disabled";
+  keyLight.castShadow = shadowsOn;
+  shadowPlane.visible = shadowsOn;
+  if (shadowsOn && profile.shadowMapSize > 0) {
+    keyLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+    keyLight.shadow.camera.near = 0.2;
+    keyLight.shadow.camera.far = 6;
+    var ext = 1.35;
+    keyLight.shadow.camera.left = -ext;
+    keyLight.shadow.camera.right = ext;
+    keyLight.shadow.camera.top = ext;
+    keyLight.shadow.camera.bottom = -ext;
+    keyLight.shadow.bias = -0.0005;
+    if (keyLight.shadow.map) {
+      keyLight.shadow.map.dispose();
+      keyLight.shadow.map = null;
+    }
+  }
+  if (currentVrm && currentVrm.scene) {
+    currentVrm.scene.traverse(function (obj) {
+      if (obj.isMesh) {
+        obj.castShadow = shadowsOn;
+        obj.receiveShadow = false;
+      }
+    });
+  }
+}
+
+function initRenderer() {
+  stageEl = document.getElementById("canvas-wrap");
+  if (!stageEl) throw new Error("Missing #canvas-wrap container");
+  var profile = getProfile();
+
+  disposeControls();
+  if (renderer) {
+    try { renderer.dispose(); } catch (e) {}
+    if (renderer.domElement && renderer.domElement.parentNode) {
+      renderer.domElement.parentNode.removeChild(renderer.domElement);
+    }
+    renderer = null;
+  }
+
+  renderer = new sl({
+    antialias: profile.antialias,
+    alpha: true,
+    powerPreference: profile.powerPreference,
+    stencil: false,
+    depth: true,
+    precision: profile.precision,
+    preserveDrawingBuffer: false
+  });
+
+  var gl = renderer.getContext();
+  if (!gl) {
+    throw new Error("WebGL context unavailable on this device");
+  }
+
+  renderer.outputColorSpace = Et;
+  if (profile.postProcessing === "enabled") {
+    renderer.toneMapping = pa;
+    renderer.toneMappingExposure = 1.04;
+  } else if (profile.postProcessing === "limited") {
+    renderer.toneMapping = ma;
+    renderer.toneMappingExposure = 1.0;
+  } else {
+    renderer.toneMapping = Rn;
+  }
+
+  if (profile.shadowQuality === "disabled") {
+    renderer.shadowMap.enabled = false;
+  } else {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = profile.shadowQuality === "high" ? oa : Wr;
+  }
+
+  updateCanvasSize();
+  stageEl.appendChild(renderer.domElement);
+
+  renderer.domElement.addEventListener("webglcontextlost", function (ev) {
+    ev.preventDefault();
+    contextLost = true;
+    stopLoop();
+    setLoadingUi(true, "WebGL context lost — tap Retry to restore.", true);
+    notifyNativeAvatarState("WebGL Context Lost");
+  }, false);
+
+  renderer.domElement.addEventListener("webglcontextrestored", function () {
+    contextLost = false;
+    configureLighting();
+    if (currentVrm && scene && camera) {
+      try {
+        renderer.render(scene, camera);
+        setLoadingUi(false, "", false);
+        notifyNativeAvatarState("Ready", { vrmVersion: currentVrmVersion, loadDurationMs: lastLoadDurationMs });
+        startLoop();
+      } catch (err) {
+        loadAvatarInternal(activeUrl, activeName);
+      }
+    } else {
+      loadAvatarInternal(activeUrl, activeName);
+    }
+  }, false);
+
+  try {
+    var maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
+    var dbgExt = gl.getExtension("WEBGL_debug_renderer_info");
+    var gpuName = dbgExt ? gl.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) : "Android WebGL";
+    window.AndroidBridge && window.AndroidBridge.onWebGlCapabilities && window.AndroidBridge.onWebGlCapabilities(Number(maxTex), String(gpuName || "WebGL"));
+    window.c2Native && window.c2Native.onWebGlCapabilities && window.c2Native.onWebGlCapabilities(Number(maxTex), String(gpuName || "WebGL"));
+  } catch (e) {}
+
+  controls = new cl(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.enablePan = false;
+  controls.minDistance = 0.65;
+  controls.maxDistance = 4.2;
+  controls.maxPolarAngle = Math.PI * 0.85;
+  controls.target.copy(camDefaultTarget);
+  controls.update();
+
+  configureLighting();
+}
+
+function initSceneAndStage() {
+  stageEl = document.getElementById("canvas-wrap");
+  var sz = getStageSize();
+  scene = new wr();
+  camera = new bt(30, sz.width / sz.height, 0.1, 20);
+  camera.position.copy(camDefaultPos);
+  initRenderer();
+
+  window.addEventListener("resize", updateCanvasSize);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) {
+      stopLoop();
+    } else {
+      startLoop();
+    }
+  });
+  if (typeof ResizeObserver === "function" && stageEl) {
+    resizeObserver = new ResizeObserver(function () {
+      updateCanvasSize();
+    });
+    resizeObserver.observe(stageEl);
+  }
+}
+
+function disposeVrm(vrm) {
+  if (!vrm) return;
+  if (scene && vrm.scene) scene.remove(vrm.scene);
+  try {
+    if (vrm.scene) In.deepDispose(vrm.scene);
+  } catch (e) {
+    if (vrm.scene) {
+      vrm.scene.traverse(function (obj) {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.skeleton && obj.skeleton.dispose) obj.skeleton.dispose();
+        if (obj.material) {
+          var mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (var i = 0; i < mats.length; i++) {
+            var mat = mats[i];
+            if (!mat) continue;
+            var keys = Object.keys(mat);
+            for (var k = 0; k < keys.length; k++) {
+              var val = mat[keys[k]];
+              if (val && typeof val === "object" && val.isTexture) val.dispose();
+            }
+            mat.dispose();
+          }
+        }
+      });
+    }
+  }
+  try { Un.clear(); } catch (e) {}
+  try { renderer && renderer.renderLists && renderer.renderLists.dispose(); } catch (e) {}
+}
+
+function downscaleTexture(tex, maxDim, anisotropy) {
+  if (!tex || !tex.isTexture) return;
+  tex.anisotropy = anisotropy;
+  var img = tex.image;
+  if (!img) return;
+  var w = img.width || img.naturalWidth || 0;
+  var h = img.height || img.naturalHeight || 0;
+  if (w <= maxDim && h <= maxDim) return;
+  var scale = maxDim / Math.max(w, h);
+  var nw = Math.max(64, Math.round(w * scale));
+  var nh = Math.max(64, Math.round(h * scale));
+  try {
+    var c = document.createElement("canvas");
+    c.width = nw;
+    c.height = nh;
+    var ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(img, 0, 0, nw, nh);
+    if (typeof img.close === "function") {
+      try { img.close(); } catch (e) {}
+    }
+    tex.image = c;
+    tex.needsUpdate = true;
+  } catch (e) {}
+}
+
+function optimizeVrmTextures(vrm, profile) {
+  if (!vrm || !vrm.scene) return;
+  var maxTex = profile.maxTextureSize;
+  var hwMax = 2048;
+  try {
+    var gl = renderer && renderer.getContext();
+    if (gl) hwMax = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
+  } catch (e) {}
+  var cappedMax = Math.min(maxTex, hwMax);
+  var maxAniso = (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy && renderer.capabilities.getMaxAnisotropy()) || 1;
+  var aniso = profile.textureQuality === "high" ? Math.min(4, maxAniso) : 1;
+  var seen = new Set();
+  vrm.scene.traverse(function (obj) {
+    if (!obj.material) return;
+    var mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (var i = 0; i < mats.length; i++) {
+      var mat = mats[i];
+      if (!mat) continue;
+      var keys = Object.keys(mat);
+      for (var k = 0; k < keys.length; k++) {
+        var val = mat[keys[k]];
+        if (val && typeof val === "object" && val.isTexture && !seen.has(val)) {
+          seen.add(val);
+          downscaleTexture(val, cappedMax, aniso);
+        }
+      }
+    }
+  });
+  currentTexMax = cappedMax;
+}
+
+function inspectGlbVrmBuffer(arrayBuffer) {
+  if (!arrayBuffer || arrayBuffer.byteLength < 20) {
+    throw new Error("VRM file is empty or truncated (" + (arrayBuffer ? arrayBuffer.byteLength : 0) + " bytes)");
+  }
+  var dv = new DataView(arrayBuffer);
+  var magic = dv.getUint32(0, true);
+  if (magic !== 0x46546C67) { // 'glTF' little-endian
+    throw new Error("Invalid VRM/GLB binary header");
+  }
+  var glbVersion = dv.getUint32(4, true);
+  if (glbVersion !== 2) {
+    throw new Error("Unsupported GLB version " + glbVersion + " (expected GLB 2.0)");
+  }
+  var c0Len = dv.getUint32(12, true);
+  var c0Type = dv.getUint32(16, true);
+  if (c0Type !== 0x4E4F534A || 20 + c0Len > arrayBuffer.byteLength) {
+    throw new Error("Corrupt GLB JSON chunk");
+  }
+  var jsonBytes = new Uint8Array(arrayBuffer, 20, c0Len);
+  var jsonText = new TextDecoder("utf-8").decode(jsonBytes);
+  var gltfJson = JSON.parse(jsonText);
+  var exts = gltfJson.extensions || {};
+  var used = gltfJson.extensionsUsed || [];
+  var isVrm1 = !!(exts.VRMC_vrm || used.indexOf("VRMC_vrm") !== -1);
+  var isVrm0 = !!(exts.VRM || used.indexOf("VRM") !== -1);
+  if (!isVrm1 && !isVrm0) {
+    throw new Error("Selected GLB does not contain VRM 0.x or VRM 1.0 metadata");
+  }
+  return { vrmVersion: isVrm1 ? "1.0" : "0.x", textureCount: (gltfJson.images || []).length };
+}
+
+function frameVrmModel(vrm) {
+  vrm.scene.updateMatrixWorld(true);
+  var box = new rn().setFromObject(vrm.scene);
+  var size = new T();
+  var center = new T();
+  box.getSize(size);
+  box.getCenter(center);
+
+  if (Number.isFinite(size.y) && size.y > 0.05) {
+    if (size.y < 0.5 || size.y > 3.0) {
+      var normScale = 1.55 / size.y;
+      vrm.scene.scale.multiplyScalar(normScale);
+      vrm.scene.updateMatrixWorld(true);
+      box.setFromObject(vrm.scene);
+      box.getSize(size);
+      box.getCenter(center);
+    }
+    vrm.scene.position.y -= box.min.y;
+    vrm.scene.position.x -= center.x;
+    vrm.scene.position.z -= center.z;
+    vrm.scene.updateMatrixWorld(true);
+  }
+
+  var headBone = vrm.humanoid && vrm.humanoid.getNormalizedBoneNode("head");
+  var headY = headBone ? headBone.getWorldPosition(new T()).y : Math.max(1.2, size.y * 0.88);
+  var sz = getStageSize();
+  var aspect = sz.width / sz.height;
+  var portraitBoost = aspect < 0.75 ? 1.24 : 1.0;
+
+  camDefaultTarget.set(0, headY * 0.84, 0);
+  camDefaultPos.set(0, headY * 0.90, headY * 1.48 * portraitBoost);
+
+  if (camera) {
+    camera.position.copy(camDefaultPos);
+  }
+  if (controls) {
+    controls.target.copy(camDefaultTarget);
+    controls.update();
+  }
+}
+
+async function fetchBufferWithTimeout(url, displayName, seq, signal) {
+  var response = await fetch(url, { signal: signal, cache: "no-store" });
+  if (!response.ok && response.status !== 0) {
+    throw new Error("HTTP " + response.status + " loading " + displayName);
+  }
+  var total = Number(response.headers.get("Content-Length") || 0);
+  if (!response.body || typeof response.body.getReader !== "function") {
+    return await response.arrayBuffer();
+  }
+  var reader = response.body.getReader();
+  var chunks = [];
+  var loaded = 0;
+  var lastPct = -1;
+  while (true) {
+    var step = await reader.read();
+    if (step.done) break;
+    if (seq !== activeLoadSeq) {
+      try { reader.cancel(); } catch (e) {}
+      throw new DOMException("Superseded", "AbortError");
+    }
+    chunks.push(step.value);
+    loaded += step.value.byteLength;
+    if (total > 0) {
+      var pct = Math.min(99, Math.round((loaded * 100) / total));
+      if (pct !== lastPct && (pct - lastPct >= 8 || pct >= 99)) {
+        lastPct = pct;
+        setLoadingUi(true, "Loading " + displayName + " (" + pct + "%)…", false);
+      }
+    }
+  }
+  var out = new Uint8Array(loaded);
+  var offset = 0;
+  for (var i = 0; i < chunks.length; i++) {
+    out.set(chunks[i], offset);
+    offset += chunks[i].byteLength;
+  }
+  return out.buffer;
+}
+
+async function loadAvatarInternal(url, name) {
+  if (disposed) return;
+  if (!renderer || !scene || !camera) {
+    try {
+      initSceneAndStage();
+    } catch (initErr) {
+      var msg = initErr && initErr.message ? initErr.message : String(initErr);
+      lastErrorMessage = msg;
+      setLoadingUi(true, "WebGL initialization failed: " + msg, true);
+      notifyNativeAvatarState("Error: " + msg);
+      window.AndroidBridge && window.AndroidBridge.onAvatarError && window.AndroidBridge.onAvatarError(msg);
+      return;
+    }
+  }
+
+  activeLoadSeq += 1;
+  var mySeq = activeLoadSeq;
+  if (activeAbortController) {
+    try { activeAbortController.abort(); } catch (e) {}
+  }
+  if (activeTimeoutId !== null) {
+    clearTimeout(activeTimeoutId);
+    activeTimeoutId = null;
+  }
+
+  var controller = new AbortController();
+  activeAbortController = controller;
+  var timedOut = false;
+  activeTimeoutId = setTimeout(function () {
+    timedOut = true;
+    controller.abort();
+  }, LOADING_TIMEOUT_MS);
+
+  var displayName = name || activeName || "sample_avatar.vrm";
+  var t0 = performance.now();
+  lastErrorMessage = "";
+  setLoadingUi(true, "Loading " + displayName + "…", false);
+  notifyNativeAvatarState("Loading…");
+
+  try {
+    var buffer = await fetchBufferWithTimeout(url, displayName, mySeq, controller.signal);
+    if (mySeq !== activeLoadSeq) return;
+
+    setLoadingUi(true, "Verifying VRM integrity…", false);
+    var vrmMeta = inspectGlbVrmBuffer(buffer);
+
+    setLoadingUi(true, "Decoding VRM (" + vrmMeta.vrmVersion + ")…", false);
+    var loader = new ol();
+    loader.register(function (parser) { return new gp(parser); });
+    var slash = url.lastIndexOf("/");
+    var resourceBase = slash >= 0 ? url.slice(0, slash + 1) : "./";
+    var gltf = await loader.parseAsync(buffer, resourceBase);
+    buffer = null; // allow prompt GC of raw GLB once parsed
+    if (mySeq !== activeLoadSeq) {
+      if (gltf && gltf.userData && gltf.userData.vrm) disposeVrm(gltf.userData.vrm);
+      return;
+    }
+
+    var vrm = gltf && gltf.userData && gltf.userData.vrm;
+    if (!vrm || !vrm.humanoid) {
+      throw new Error("File is missing required VRM humanoid skeleton.");
+    }
+
+    try {
+      In.removeUnnecessaryVertices(gltf.scene);
+      In.combineSkeletons(gltf.scene);
+    } catch (e) {}
+    In.rotateVRM0(vrm);
+
+    var armAngle = vrm.meta && vrm.meta.metaVersion === "0" ? -1.28 : 1.28;
+    var leftArm = vrm.humanoid.getNormalizedBoneNode("leftUpperArm");
+    var rightArm = vrm.humanoid.getNormalizedBoneNode("rightUpperArm");
+    if (leftArm) leftArm.rotation.z = -armAngle;
+    if (rightArm) rightArm.rotation.z = armAngle;
+
+    var profile = getProfile();
+    optimizeVrmTextures(vrm, profile);
+    var shadowsOn = profile.shadowQuality !== "disabled";
+    vrm.scene.traverse(function (obj) {
+      if (obj.isMesh) {
+        obj.castShadow = shadowsOn;
+        obj.receiveShadow = false;
+        obj.frustumCulled = false;
+      }
+    });
+
+    var prevVrm = currentVrm;
+    currentVrm = vrm;
+    activeUrl = url;
+    activeName = displayName;
+    currentVrmVersion = vrmMeta.vrmVersion;
+    scene.add(vrm.scene);
+    if (prevVrm) disposeVrm(prevVrm);
+
+    frameVrmModel(vrm);
+    vrm.update(0);
+    renderer.render(scene, camera);
+
+    lastLoadDurationMs = Math.round(performance.now() - t0);
+    lastErrorMessage = "";
+    setLoadingUi(false, "", false);
+    notifyNativeAvatarState("Ready", {
+      vrmVersion: currentVrmVersion,
+      loadDurationMs: lastLoadDurationMs,
+      textureCount: vrmMeta.textureCount
+    });
+    window.AndroidBridge && window.AndroidBridge.onAvatarReady && window.AndroidBridge.onAvatarReady(displayName, url);
+    startLoop();
+  } catch (err) {
+    if (mySeq !== activeLoadSeq) return;
+    var rawMsg = timedOut
+      ? ("Timed out after " + (LOADING_TIMEOUT_MS / 1000) + "s loading " + displayName)
+      : (err && err.name === "AbortError" ? "Avatar load cancelled" : (err && err.message ? err.message : String(err)));
+    if (rawMsg === "Avatar load cancelled") return;
+    lastErrorMessage = rawMsg;
+    setLoadingUi(true, rawMsg, true);
+    notifyNativeAvatarState("Error: " + rawMsg);
+    window.AndroidBridge && window.AndroidBridge.onAvatarError && window.AndroidBridge.onAvatarError(rawMsg);
+  } finally {
+    if (activeTimeoutId !== null) {
+      clearTimeout(activeTimeoutId);
+      activeTimeoutId = null;
+    }
+    if (activeAbortController === controller) {
+      activeAbortController = null;
+    }
+  }
+}
+
+function renderTick(nowMs) {
+  rafId = null;
+  if (!shouldRunLoop()) return;
+  rafId = requestAnimationFrame(renderTick);
+
+  var profile = getProfile();
+  var minInterval = 1000 / profile.maxFps;
+  if (nowMs - lastFrameMs < minInterval) return;
+  lastFrameMs = nowMs;
+
+  fpsCounter += 1;
+  var windowElapsed = nowMs - fpsWindowStart;
+  if (windowElapsed >= 1000) {
+    measuredFps = Math.round((fpsCounter * 1000) / windowElapsed);
+    fpsCounter = 0;
+    fpsWindowStart = nowMs;
+    var scale = getEffectivePixelRatio(profile);
+    window.AndroidBridge && window.AndroidBridge.onRendererStats && window.AndroidBridge.onRendererStats(measuredFps, scale, activeQuality);
+    window.c2Native && window.c2Native.onRendererStats && window.c2Native.onRendererStats(measuredFps, scale, activeQuality);
+  }
+
+  var dt = Math.min(camClock.getDelta(), 0.1);
+  idleTime += dt;
+
+  if (currentVrm) {
+    mouthFloor = Math.max(0.08, mouthFloor * 0.994, mouthRms);
+    var targetMouth = isSpeaking ? Math.min(1, mouthRms / mouthFloor) : 0;
+    mouthSmooth += (targetMouth - mouthSmooth) * 0.45;
+
+    var expr = currentVrm.expressionManager;
+    if (expr) {
+      expr.setValue("aa", mouthSmooth);
+      expr.setValue("ih", mouthSmooth * 0.18);
+      nextBlinkIn -= dt;
+      if (nextBlinkIn <= 0 && blinkTimer < 0) blinkTimer = 0;
+      if (blinkTimer >= 0) {
+        blinkTimer += dt * 7.5;
+        var blinkVal = blinkTimer <= 1 ? blinkTimer : Math.max(0, 2 - blinkTimer);
+        expr.setValue("blink", blinkVal);
+        if (blinkTimer >= 2) {
+          blinkTimer = -1;
+          nextBlinkIn = 2.6 + Math.random() * 2.8;
+          expr.setValue("blink", 0);
+        }
+      }
+    }
+
+    var chest = currentVrm.humanoid && currentVrm.humanoid.getNormalizedBoneNode("chest");
+    if (chest) chest.rotation.x = Math.sin(idleTime * 1.6) * 0.014;
+
+    var head = currentVrm.humanoid && currentVrm.humanoid.getNormalizedBoneNode("head");
+    if (head) {
+      head.rotation.z = Math.sin(idleTime * 0.9) * 0.02;
+      head.rotation.y = Math.sin(idleTime * 0.55) * 0.028;
+      head.rotation.x = isSpeaking ? Math.sin(idleTime * 4.5) * 0.02 * mouthSmooth : Math.sin(idleTime * 1.1) * 0.01;
+    }
+
+    currentVrm.update(dt);
+  }
+
+  controls && controls.update();
+  renderer.render(scene, camera);
+}
+
+window.uaViewer = {
+  setMouthLevel: function (v) {
+    var val = Number(v) || 0;
+    mouthRms = val;
+    isSpeaking = val > 0.004;
+  },
+  setSpeaking: function (v) {
+    isSpeaking = !!v;
+    if (!isSpeaking) mouthRms = 0;
+  },
+  resetCamera: function () {
+    if (!camera || !controls) return;
+    camera.position.copy(camDefaultPos);
+    controls.target.copy(camDefaultTarget);
+    controls.update();
+  },
+  loadAvatar: function (url, name) {
+    loadAvatarInternal(url || activeUrl, name || activeName);
+  },
+  retryLoad: function () {
+    loadAvatarInternal(activeUrl, activeName);
+  },
+  applyQuality: function (q) {
+    activeQuality = normQuality(q);
+    if (!renderer) {
+      loadAvatarInternal(activeUrl, activeName);
+      return;
+    }
+    var profile = getProfile();
+    updateCanvasSize();
+    if (profile.postProcessing === "enabled") {
+      renderer.toneMapping = pa;
+      renderer.toneMappingExposure = 1.04;
+    } else if (profile.postProcessing === "limited") {
+      renderer.toneMapping = ma;
+      renderer.toneMappingExposure = 1.0;
+    } else {
+      renderer.toneMapping = Rn;
+    }
+    renderer.shadowMap.enabled = profile.shadowQuality !== "disabled";
+    if (renderer.shadowMap.enabled) {
+      renderer.shadowMap.type = profile.shadowQuality === "high" ? oa : Wr;
+    }
+    configureLighting();
+    if (currentVrm) {
+      if (profile.maxTextureSize > currentTexMax) {
+        loadAvatarInternal(activeUrl, activeName);
+      } else {
+        optimizeVrmTextures(currentVrm, profile);
+      }
+    }
+    var scale = getEffectivePixelRatio(profile);
+    window.AndroidBridge && window.AndroidBridge.onRendererStats && window.AndroidBridge.onRendererStats(measuredFps, scale, activeQuality);
+    window.c2Native && window.c2Native.onRendererStats && window.c2Native.onRendererStats(measuredFps, scale, activeQuality);
+  },
+  setPaused: function (paused) {
+    hostPaused = !!paused;
+    if (hostPaused) {
+      stopLoop();
+    } else {
+      startLoop();
+    }
+  },
+  handleMemoryPressure: function (level) {
+    try { Un.clear(); } catch (e) {}
+    try { renderer && renderer.renderLists && renderer.renderLists.dispose(); } catch (e) {}
+    if (Number(level) >= 15 && activeQuality !== "LOW") {
+      this.applyQuality("LOW");
+    }
+  },
+  captureSnapshot: function () {
+    if (!renderer || !scene || !camera || contextLost) return "";
+    try {
+      renderer.render(scene, camera);
+      return renderer.domElement.toDataURL("image/png");
+    } catch (e) {
+      return "";
+    }
+  },
+  getStats: function () {
+    var profile = getProfile();
+    var info = renderer && renderer.info ? renderer.info : null;
+    return {
+      quality: activeQuality,
+      fps: measuredFps,
+      resolutionScale: getEffectivePixelRatio(profile),
+      avatarName: activeName,
+      vrmVersion: currentVrmVersion || "unknown",
+      loadDurationMs: lastLoadDurationMs,
+      initStatus: initStatus,
+      error: lastErrorMessage,
+      contextLost: contextLost,
+      drawCalls: info && info.render ? info.render.calls : 0,
+      triangles: info && info.render ? info.render.triangles : 0,
+      textures: info && info.memory ? info.memory.textures : 0
+    };
+  },
+  dispose: function () {
+    disposed = true;
+    stopLoop();
+    if (activeAbortController) {
+      try { activeAbortController.abort(); } catch (e) {}
+    }
+    if (activeTimeoutId !== null) clearTimeout(activeTimeoutId);
+    if (resizeObserver) {
+      try { resizeObserver.disconnect(); } catch (e) {}
+      resizeObserver = null;
+    }
+    window.removeEventListener("resize", updateCanvasSize);
+    disposeControls();
+    if (currentVrm) {
+      disposeVrm(currentVrm);
+      currentVrm = null;
+    }
+    if (renderer) {
+      try { renderer.dispose(); } catch (e) {}
+      if (renderer.domElement && renderer.domElement.parentNode) {
+        renderer.domElement.parentNode.removeChild(renderer.domElement);
+      }
+      renderer = null;
+    }
+  }
+};
+
+function bootViewer() {
+  if (disposed) return;
+  loadAvatarInternal(activeUrl, activeName);
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", bootViewer, { once: true });
+} else {
+  bootViewer();
+}
+})();
+
 /*! Bundled license information:
 
 three/build/three.core.js:

@@ -454,10 +454,34 @@ class RikoAudioEngine(
         recordThread = Thread({
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             val frame = ByteArray(3200) // 100ms @ 16kHz 16-bit mono
+            var consecutiveErrors = 0
             while (isRecordingFlag.get()) {
-                val read = record.read(frame, 0, frame.size)
+                val read = try {
+                    record.read(frame, 0, frame.size)
+                } catch (_: Exception) {
+                    AudioRecord.ERROR_INVALID_OPERATION
+                }
                 if (read > 0) {
+                    consecutiveErrors = 0
                     onMicChunk(frame, read)
+                } else if (read == 0) {
+                    try {
+                        Thread.sleep(10L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                } else {
+                    consecutiveErrors++
+                    if (consecutiveErrors >= 5) {
+                        isRecordingFlag.set(false)
+                        C2WakeMicArbiter.setConversationUsingMic(false)
+                        break
+                    }
+                    try {
+                        Thread.sleep(25L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
                 }
             }
         }, "riko-audio-rec").apply { start() }

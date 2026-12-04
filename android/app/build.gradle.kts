@@ -13,8 +13,8 @@ android {
         applicationId = "com.c2.companion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "6.0.0-c2-riko-vrm"
+        versionCode = 21
+        versionName = "6.1.0-c2-stability-aura"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

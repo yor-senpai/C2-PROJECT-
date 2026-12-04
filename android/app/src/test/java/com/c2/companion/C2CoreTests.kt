@@ -34,6 +34,7 @@ import com.c2.companion.voice.C2WakeMicArbiter
 import com.c2.companion.voice.C2WakeWordEngine
 import com.c2.companion.voice.C2WakeWordModelManager
 import com.c2.companion.voice.RikoAudioEngine
+import com.c2.companion.voice.RikoGeminiLiveClient
 import com.c2.companion.voice.RikoGeminiLiveProtocol
 import com.c2.companion.voice.RikoLiveServerEvent
 import com.c2.companion.voice.VrmQuality
@@ -641,5 +642,60 @@ class C2CoreTests {
         assertTrue(nextGen > prevGen)
         assertEquals(0, queue.depth())
         assertEquals(0, queue.bufferedBytes())
+    }
+
+    @Test
+    fun rikoGeminiLiveClient_honestMissingKeyErrorAndCleanRelease() {
+        val errors = mutableListOf<String>()
+        val client = RikoGeminiLiveClient(object : RikoGeminiLiveClient.Listener {
+            override fun onConnected() {}
+            override fun onAudioReceived(pcmBytes: ByteArray, sampleRateHz: Int) {}
+            override fun onInputTranscript(text: String) {}
+            override fun onOutputTranscript(text: String) {}
+            override fun onInterrupted() {}
+            override fun onTurnComplete() {}
+            override fun onError(message: String) { errors.add(message) }
+            override fun onClosed(reason: String) {}
+        })
+        assertFalse(client.isReady)
+        client.connect("", "models/gemini-2.5-flash-native-audio-preview-12-2025", "Aoede", "You are C2.")
+        assertEquals(1, errors.size)
+        assertTrue(errors.first().contains("missing", ignoreCase = true))
+        assertFalse(client.isReady)
+        client.disconnect()
+        client.release()
+    }
+
+    @Test
+    fun vrmAssetsAndPerfProfile_lowRamAutoSelectsLowAndVrmIsValid() {
+        assertEquals(
+            C2EffectiveTier.LOW,
+            DevicePerformanceProfile.resolveTier(C2PerfMode.AUTO, totalRamMb = 2048L, availRamMb = 700L, isLowRamDevice = true),
+        )
+        assertEquals(
+            C2EffectiveTier.BALANCED,
+            DevicePerformanceProfile.resolveTier(C2PerfMode.AUTO, totalRamMb = 4096L, availRamMb = 1800L, isLowRamDevice = false),
+        )
+        assertEquals(0.6f, VrmQuality.LOW.resolutionScale, 0.01f)
+        assertEquals(30, VrmQuality.LOW.maxFps)
+
+        val candidates = listOf(
+            java.io.File("src/main/assets/web"),
+            java.io.File("android/app/src/main/assets/web"),
+        )
+        val webDir = candidates.firstOrNull { it.exists() }
+        assertNotNull("Expected assets/web directory in test cwd", webDir)
+
+        val vrm = java.io.File(webDir!!, "sample_avatar.vrm")
+        assertTrue("sample_avatar.vrm missing", vrm.exists() && vrm.length() > 1024L)
+        val header = vrm.inputStream().use { it.readNBytes(4) }
+        assertArrayEquals("glTF".toByteArray(), header)
+
+        val html = java.io.File(webDir, "index.html").readText()
+        assertFalse(html.contains("cdn.tailwindcss.com"))
+        assertFalse(html.contains("unpkg.com/lucide"))
+        assertFalse(html.contains("speechSynthesis"))
+        assertTrue(html.contains("avatar-retry-btn"))
+        assertTrue(html.contains("voice-retry-btn"))
     }
 }

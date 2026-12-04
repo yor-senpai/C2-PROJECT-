@@ -2,10 +2,15 @@ package com.c2.companion
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +18,7 @@ import android.provider.OpenableColumns
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -39,6 +45,8 @@ import com.c2.companion.model.C2AssistantStatus
 import com.c2.companion.model.C2Defaults
 import com.c2.companion.model.GeminiLiveState
 import com.c2.companion.model.MicOwnershipState
+import com.c2.companion.perf.C2EffectiveTier
+import com.c2.companion.perf.DevicePerformanceProfile
 import com.c2.companion.services.C2ForegroundService
 import com.c2.companion.tasks.C2TaskStore
 import com.c2.companion.voice.RikoAudioEngine
@@ -59,9 +67,12 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
     private lateinit var taskStore: C2TaskStore
     private val llmClient by lazy { LlmClient() }
 
+    private lateinit var rootContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var audioEngine: RikoAudioEngine
     private lateinit var liveClient: RikoGeminiLiveClient
+    private var audioManager: AudioManager? = null
+    private var focusRequest: AudioFocusRequest? = null
 
     private val customVrmFile: File by lazy { File(filesDir, "custom_avatar.vrm") }
     private val pendingVrmFile: File by lazy { File(filesDir, "pending_avatar.vrm") }
@@ -76,16 +87,59 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
     private var isSpeaking = false
 
     @Volatile
+    private var isWebViewPaused = false
+
+    @Volatile
+    private var isWebViewDestroyed = false
+
+    @Volatile
     private var pendingTextAfterConnect: String? = null
+
+    @Volatile
+    private var forceLowQualityRecovery = false
 
     private val currentUserTurn = StringBuilder()
     private val currentC2Turn = StringBuilder()
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                runOnUiThread {
+                    if (isMicActive || liveClient.isReady || isSpeaking) {
+                        isMicActive = false
+                        isConnecting = false
+                        audioEngine.stopRecording()
+                        audioEngine.interruptPlayback()
+                        liveClient.disconnect()
+                        C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
+                        pushVoiceStateToUi("Paused (audio focus lost)")
+                    }
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                runOnUiThread {
+                    if (isMicActive) {
+                        isMicActive = false
+                        audioEngine.stopRecording()
+                        liveClient.sendAudioStreamEnd()
+                        C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
+                        pushVoiceStateToUi("Mic paused briefly — tap to resume")
+                    }
+                }
+            }
+        }
+    }
 
     private val startupPermissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { perms ->
         if (perms[Manifest.permission.RECORD_AUDIO] == true && isMicActive && !liveClient.isReady && !isConnecting) {
             connectLiveIfReady(startMic = true)
+        } else if (perms[Manifest.permission.RECORD_AUDIO] != true && isMicActive) {
+            isMicActive = false
+            isConnecting = false
+            evalJs("window.c2Native && window.c2Native.onErrorNotice('Microphone permission denied.');")
+            pushVoiceStateToUi("Mic permission required")
         }
     }
 
@@ -105,14 +159,19 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         store = app.store
         memoryRepo = C2MemoryRepository(store)
         taskStore = C2TaskStore(store)
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
         liveClient = RikoGeminiLiveClient(this)
         audioEngine = RikoAudioEngine(
             onMicChunk = { bytes, len -> liveClient.sendAudioChunk(bytes, len) },
             onMouthLevel = { level ->
-                runOnUiThread {
-                    val formatted = String.format(Locale.US, "%.4f", level)
-                    evalJs("window.uaViewer && window.uaViewer.setMouthLevel($formatted); window.c2Native && window.c2Native.onMouthRms($formatted);")
+                if (!isWebViewPaused && !isWebViewDestroyed) {
+                    runOnUiThread {
+                        if (!isWebViewPaused && !isWebViewDestroyed) {
+                            val formatted = String.format(Locale.US, "%.4f", level)
+                            evalJs("window.uaViewer && window.uaViewer.setMouthLevel($formatted); window.c2Native && window.c2Native.onMouthRms($formatted);")
+                        }
+                    }
                 }
             },
             onSpeakingChanged = { speaking ->
@@ -124,31 +183,22 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
             },
         )
 
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0F0A1A"))
+        rootContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0A0A0A"))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
+        setContentView(rootContainer)
 
-        webView = WebView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-        }
-        root.addView(webView)
-        setContentView(root)
-
-        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
 
-        setupWebView()
+        mountNewWebView()
         requestStartupPermissions()
         syncBackgroundServiceFromStore()
         handleWakeIntent(intent)
@@ -158,6 +208,44 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
                 handleWakeCommand(trailing)
             }
         }
+        C2ForegroundService.onToggleLiveMuteRequested = {
+            var muted = false
+            runOnUiThread {
+                if (isMicActive) {
+                    isMicActive = false
+                    audioEngine.stopRecording()
+                    liveClient.sendAudioStreamEnd()
+                    C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
+                    muted = true
+                } else if (liveClient.isReady && hasMicPermission() && audioEngine.startRecording()) {
+                    isMicActive = true
+                    C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.IN_USE_GEMINI_LIVE)
+                    muted = false
+                }
+                pushVoiceStateToUi()
+            }
+            muted
+        }
+        C2ForegroundService.onEndLiveRequested = {
+            runOnUiThread {
+                stopLiveSession(reason = "Ended from notification")
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun mountNewWebView() {
+        isWebViewDestroyed = false
+        webView = WebView(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        }
+        rootContainer.removeAllViews()
+        rootContainer.addView(webView)
+        setupWebView()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -188,22 +276,65 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         }
     }
 
+    private fun guessWebMime(path: String): String {
+        val lower = path.lowercase(Locale.US).substringBefore('?')
+        return when {
+            lower.endsWith(".vrm") || lower.endsWith(".glb") -> "model/gltf-binary"
+            lower.endsWith(".gltf") -> "model/gltf+json"
+            lower.endsWith(".js") -> "application/javascript"
+            lower.endsWith(".html") -> "text/html"
+            lower.endsWith(".css") -> "text/css"
+            lower.endsWith(".json") -> "application/json"
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            lower.endsWith(".wasm") -> "application/wasm"
+            else -> "application/octet-stream"
+        }
+    }
+
+    private fun buildAssetResponse(assetRelativePath: String): WebResourceResponse? {
+        val clean = assetRelativePath.trimStart('/')
+        val mime = guessWebMime(clean)
+        val headers = HashMap<String, String>().apply {
+            put("Access-Control-Allow-Origin", "*")
+            put("Accept-Ranges", "bytes")
+            put("Cache-Control", "no-cache")
+        }
+        runCatching {
+            val fd = assets.openFd(clean)
+            headers["Content-Length"] = fd.length.toString()
+            fd.close()
+        }
+        return runCatching {
+            val stream = assets.open(clean)
+            WebResourceResponse(mime, "utf-8", 200, "OK", headers, stream)
+        }.getOrNull()
+    }
+
+    private fun buildFileResponse(file: File): WebResourceResponse? {
+        if (!file.exists()) return null
+        val headers = HashMap<String, String>().apply {
+            put("Access-Control-Allow-Origin", "*")
+            put("Accept-Ranges", "bytes")
+            put("Cache-Control", "no-store")
+            put("Content-Length", file.length().toString())
+        }
+        return runCatching {
+            WebResourceResponse("model/gltf-binary", null, 200, "OK", headers, FileInputStream(file))
+        }.getOrNull()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
         val assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/assets/") { path ->
+                buildAssetResponse(path)
+            }
             .addPathHandler("/custom/") { path ->
-                val targetFile = when (path) {
-                    "avatar.vrm" -> customVrmFile
-                    "pending_avatar.vrm" -> pendingVrmFile
+                when (path) {
+                    "avatar.vrm" -> buildFileResponse(customVrmFile)
+                    "pending_avatar.vrm" -> buildFileResponse(pendingVrmFile)
                     else -> null
-                }
-                if (targetFile != null && targetFile.exists()) {
-                    runCatching {
-                        WebResourceResponse("application/octet-stream", null, FileInputStream(targetFile))
-                    }.getOrNull()
-                } else {
-                    null
                 }
             }
             .build()
@@ -213,14 +344,15 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
-            cacheMode = WebSettings.LOAD_DEFAULT
+            cacheMode = WebSettings.LOAD_NO_CACHE
             mediaPlaybackRequiresUserGesture = false
         }
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(msg: ConsoleMessage?): Boolean {
                 if (msg != null && msg.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                    C2Logger.w(TAG, "WebView console error: ${SecretPatterns.redact(msg.message())}")
+                    val safe = SecretPatterns.redact(msg.message())
+                    C2Logger.w(TAG, "WebView console error: $safe")
                 }
                 return super.onConsoleMessage(msg)
             }
@@ -233,12 +365,33 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
             ): WebResourceResponse? {
                 return assetLoader.shouldInterceptRequest(request.url)
             }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                val crashed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    detail?.didCrash() == true
+                } else {
+                    false
+                }
+                C2Logger.e(TAG, "WebView render process gone (didCrash=$crashed) — recovering at LOW quality")
+                forceLowQualityRecovery = true
+                store.setPerfMode("LOW")
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) {
+                        runCatching {
+                            rootContainer.removeView(webView)
+                            webView.destroy()
+                        }
+                        mountNewWebView()
+                    }
+                }
+                return true
+            }
         }
 
         webView.addJavascriptInterface(C2AndroidBridge(), "AndroidBridge")
 
-        val quality = resolveInitialVrmQuality()
-        val useCustom = customVrmFile.exists()
+        val quality = if (forceLowQualityRecovery) VrmQuality.LOW else resolveInitialVrmQuality()
+        val useCustom = customVrmFile.exists() && isValidVrmFile(customVrmFile)
         val avatarUrl = if (useCustom) {
             "https://appassets.androidplatform.net/custom/avatar.vrm"
         } else {
@@ -255,10 +408,16 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
     }
 
     private fun resolveInitialVrmQuality(): VrmQuality {
-        return when (store.getPerfMode()) {
+        val raw = store.getPerfMode()
+        return when (raw) {
             "LOW" -> VrmQuality.LOW
             "HIGH" -> VrmQuality.HIGH
-            else -> VrmQuality.MEDIUM
+            "BALANCED", "MEDIUM" -> VrmQuality.MEDIUM
+            else -> when (DevicePerformanceProfile.detect(this, raw).effectiveTier) {
+                C2EffectiveTier.LOW -> VrmQuality.LOW
+                C2EffectiveTier.BALANCED -> VrmQuality.MEDIUM
+                C2EffectiveTier.HIGH -> VrmQuality.HIGH
+            }
         }
     }
 
@@ -282,12 +441,48 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         }
     }
 
+    private fun requestAudioFocus(): Boolean {
+        val am = audioManager ?: return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setOnAudioFocusChangeListener(audioFocusListener)
+                .build().also { focusRequest = it }
+            am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_VOICE_CALL,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+            ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            focusRequest?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { am.abandonAudioFocus(audioFocusListener) }
+        }
+    }
+
     private fun connectLiveIfReady(startMic: Boolean) {
         val key = store.getPrimaryApiKey().trim()
         if (key.isEmpty()) {
-            evalJs("window.c2Native && window.c2Native.onErrorNotice('Add your Gemini API key in AI Settings first.');")
+            isConnecting = false
+            isMicActive = false
+            evalJs("window.c2Native && window.c2Native.onErrorNotice('Add your Primary Gemini API key in AI Settings first.');")
             return
         }
+        requestAudioFocus()
         isMicActive = startMic
         isConnecting = true
         val model = store.getLiveModel().ifBlank { C2Defaults.DEFAULT_LIVE_MODEL }
@@ -307,6 +502,20 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         liveClient.connect(key, model, voice, prompt)
     }
 
+    private fun stopLiveSession(reason: String = "Stopped") {
+        isConnecting = false
+        isMicActive = false
+        isSpeaking = false
+        audioEngine.stopRecording()
+        audioEngine.interruptPlayback()
+        liveClient.disconnect()
+        abandonAudioFocus()
+        C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
+        C2RuntimeStateManager.updateGeminiLive(GeminiLiveState.DISCONNECTED, detail = reason)
+        C2ForegroundService.syncLiveCallNotification(this, active = false)
+        pushVoiceStateToUi("Tap mic to talk")
+    }
+
     private fun toggleLiveVoice() {
         if (!hasMicPermission()) {
             isMicActive = true
@@ -314,10 +523,14 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
             return
         }
         if (store.getPrimaryApiKey().isBlank()) {
-            evalJs("window.c2Native && window.c2Native.onErrorNotice('Add your Gemini API key in AI Settings first.');")
+            evalJs("window.c2Native && window.c2Native.onErrorNotice('Add your Primary Gemini API key in AI Settings first.');")
             return
         }
-        if (!liveClient.isReady && !isConnecting) {
+        if (isConnecting) {
+            stopLiveSession("Cancelled connecting")
+            return
+        }
+        if (!liveClient.isReady) {
             connectLiveIfReady(startMic = true)
             return
         }
@@ -326,10 +539,13 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
             audioEngine.stopRecording()
             liveClient.sendAudioStreamEnd()
             C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
+            C2ForegroundService.syncLiveCallNotification(this, active = true, muted = true)
         } else {
+            requestAudioFocus()
             if (audioEngine.startRecording()) {
                 isMicActive = true
                 C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.IN_USE_GEMINI_LIVE)
+                C2ForegroundService.syncLiveCallNotification(this, active = true, muted = false)
             } else {
                 evalJs("window.c2Native && window.c2Native.onErrorNotice('Unable to open microphone.');")
             }
@@ -342,6 +558,7 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
             isSpeaking -> "speaking"
             isConnecting -> "processing"
             liveClient.isReady && isMicActive -> "listening"
+            C2RuntimeStateManager.state.value.geminiLiveState == GeminiLiveState.ERROR -> "error"
             else -> "idle"
         }
         val diag = audioEngine.getDiagnostics()
@@ -350,12 +567,14 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
                 "speaking" -> "Speaking"
                 "processing" -> "Connecting"
                 "listening" -> "Listening"
+                "error" -> "Error"
                 else -> "Ready"
             })
-            put("wakeWord", if (store.getWakeWordEnabled()) "Enabled" else "Paused")
+            put("wakeWord", if (store.getWakeWordEnabled()) "Enabled" else "Disabled")
             put("geminiLive", when {
                 liveClient.isReady -> "Connected"
                 isConnecting -> "Connecting"
+                nextState == "error" -> "Error"
                 else -> "Standby"
             })
             put("geminiTts", if (diag.isPlaying) "Playing (${diag.outputSampleRateHz}Hz)" else "Queue ${diag.queueDepth}")
@@ -363,10 +582,11 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         }
         val sub = customSub.ifBlank {
             when (nextState) {
-                "speaking" -> "Riko voice active · Queue ${diag.queueDepth}"
-                "processing" -> "Connecting Riko Gemini Live..."
-                "listening" -> "Live audio streaming..."
-                else -> "Tap mic to talk"
+                "speaking" -> "Gemini Live audio · Queue ${diag.queueDepth}"
+                "processing" -> "Connecting Gemini Live…"
+                "listening" -> "Live audio streaming…"
+                "error" -> C2RuntimeStateManager.state.value.geminiLiveDetail
+                else -> if (liveClient.isReady) "Live connected · Mic paused" else "Tap mic for Gemini Live"
             }
         }
         val jsState = JSONObject.quote(nextState)
@@ -399,13 +619,26 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "custom_avatar.vrm"
     }
 
-    private fun isValidGlbHeader(file: File): Boolean {
-        if (!file.exists() || file.length() < 12L) return false
+    private fun isValidVrmFile(file: File): Boolean {
+        if (!file.exists() || file.length() < 28L) return false
         return runCatching {
             FileInputStream(file).use { fis ->
-                val h = ByteArray(4)
-                fis.read(h) == 4 && h[0] == 'g'.code.toByte() && h[1] == 'l'.code.toByte() &&
+                val h = ByteArray(20)
+                if (fis.read(h) != 20) return@use false
+                val isGlb = h[0] == 'g'.code.toByte() && h[1] == 'l'.code.toByte() &&
                     h[2] == 'T'.code.toByte() && h[3] == 'F'.code.toByte()
+                if (!isGlb) return@use false
+                val jsonLen = ((h[12].toInt() and 0xFF)) or
+                    ((h[13].toInt() and 0xFF) shl 8) or
+                    ((h[14].toInt() and 0xFF) shl 16) or
+                    ((h[15].toInt() and 0xFF) shl 24)
+                val probeSize = minOf(jsonLen.coerceAtLeast(0), 256 * 1024)
+                if (probeSize <= 0) return@use false
+                val jsonBytes = ByteArray(probeSize)
+                val read = fis.read(jsonBytes)
+                if (read <= 0) return@use false
+                val text = String(jsonBytes, 0, read, Charsets.UTF_8)
+                text.contains("VRMC_vrm") || text.contains("\"VRM\"")
             }
         }.getOrDefault(false)
     }
@@ -415,11 +648,12 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         try {
             contentResolver.openInputStream(uri)?.use { input ->
                 pendingVrmFile.outputStream().use { out -> input.copyTo(out) }
-            } ?: throw IllegalStateException("Unable to read VRM file")
+            } ?: throw IllegalStateException("Unable to read selected VRM file")
 
-            if (!isValidGlbHeader(pendingVrmFile)) {
+            if (!isValidVrmFile(pendingVrmFile)) {
                 pendingVrmFile.delete()
-                Toast.makeText(this, "Invalid VRM/GLB binary header", Toast.LENGTH_LONG).show()
+                evalJs("window.c2Native && window.c2Native.onAvatarLifecycle('Error: Invalid or unsupported VRM file (expected VRM 0.x / 1.0)', {});")
+                Toast.makeText(this, "Invalid VRM file (missing VRM 0.x/1.0 extension)", Toast.LENGTH_LONG).show()
                 return
             }
 
@@ -432,8 +666,12 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
     }
 
     private fun evalJs(script: String) {
-        if (!::webView.isInitialized) return
-        webView.post { webView.evaluateJavascript(script, null) }
+        if (isWebViewDestroyed || isDestroyed || isFinishing || !::webView.isInitialized) return
+        webView.post {
+            if (!isWebViewDestroyed && !isDestroyed && !isFinishing) {
+                webView.evaluateJavascript(script, null)
+            }
+        }
     }
 
     // ── RikoGeminiLiveClient.Listener ──
@@ -442,26 +680,25 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         runOnUiThread {
             isConnecting = false
             C2RuntimeStateManager.updateGeminiLive(GeminiLiveState.CONNECTED, store.getLiveModel(), "Connected")
-            C2AgentEventBusPublishConnected()
+            C2RuntimeStateManager.updateAssistant(C2AssistantStatus.LISTENING, "Gemini Live bidirectional audio active.", isBusy = true)
             if (isMicActive) {
                 if (audioEngine.startRecording()) {
                     C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.IN_USE_GEMINI_LIVE)
                 } else {
                     isMicActive = false
-                    Toast.makeText(this, "Microphone start failed", Toast.LENGTH_SHORT).show()
+                    evalJs("window.c2Native && window.c2Native.onErrorNotice('Microphone start failed.');")
                 }
+            }
+            if (store.getBackgroundServiceEnabled() || store.getWakeWordEnabled()) {
+                C2ForegroundService.syncLiveCallNotification(this, active = true, muted = !isMicActive)
             }
             val queuedText = pendingTextAfterConnect
             pendingTextAfterConnect = null
             if (!queuedText.isNullOrBlank()) {
                 liveClient.sendTextMessage(queuedText)
             }
-            pushVoiceStateToUi("Riko Live connected")
+            pushVoiceStateToUi("Gemini Live connected")
         }
-    }
-
-    private fun C2AgentEventBusPublishConnected() {
-        C2RuntimeStateManager.updateAssistant(C2AssistantStatus.LISTENING, "Riko Live bidirectional audio active.", isBusy = true)
     }
 
     override fun onAudioReceived(pcmBytes: ByteArray, sampleRateHz: Int) {
@@ -477,9 +714,7 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
 
     override fun onOutputTranscript(text: String) {
         runOnUiThread {
-            if (currentUserTurn.isNotEmpty()) {
-                currentUserTurn.clear()
-            }
+            if (currentUserTurn.isNotEmpty()) currentUserTurn.clear()
             currentC2Turn.append(text)
         }
     }
@@ -515,8 +750,12 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         runOnUiThread {
             isConnecting = false
             isMicActive = false
+            isSpeaking = false
             audioEngine.stopRecording()
+            abandonAudioFocus()
+            C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
             C2RuntimeStateManager.updateGeminiLive(GeminiLiveState.ERROR, detail = safe)
+            C2ForegroundService.syncLiveCallNotification(this, active = false)
             evalJs("window.c2Native && window.c2Native.onErrorNotice(${JSONObject.quote(safe)});")
             pushVoiceStateToUi(safe)
         }
@@ -527,9 +766,14 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         runOnUiThread {
             isConnecting = false
             isMicActive = false
+            isSpeaking = false
             audioEngine.stopRecording()
+            abandonAudioFocus()
+            C2RuntimeStateManager.updateMicOwnership(MicOwnershipState.AVAILABLE)
             C2RuntimeStateManager.updateGeminiLive(GeminiLiveState.DISCONNECTED, detail = safe)
-            pushVoiceStateToUi("Disconnected")
+            C2ForegroundService.syncLiveCallNotification(this, active = false)
+            evalJs("window.c2Native && window.c2Native.onDiagnosticsLog('INFO', ${JSONObject.quote("Live closed: $safe")});")
+            pushVoiceStateToUi("Disconnected — tap mic or Reconnect")
         }
     }
 
@@ -544,8 +788,6 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
                     put("id", m.id)
                     put("category", m.category)
                     put("text", "${m.key}: ${m.value}")
-                    put("pinned", true)
-                    put("updated", "Saved")
                 })
             }
             val tasks = JSONArray()
@@ -554,23 +796,18 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
                     put("id", t.id)
                     put("title", t.prompt)
                     put("schedule", t.status)
-                    put("enabled", !t.isTerminal)
                     put("lastRun", "${t.progressPercent}%")
                 })
             }
+            val quality = resolveInitialVrmQuality().name
             return JSONObject().apply {
                 put("apiKey", store.getPrimaryApiKey())
                 put("model", store.getLiveModel().ifBlank { C2Defaults.DEFAULT_LIVE_MODEL })
+                put("chatModel", store.getModel())
                 put("voice", store.getLiveVoice().ifBlank { C2Defaults.DEFAULT_LIVE_VOICE })
-                put("persona", C2Personality.buildSystemPrompt(
-                    memoriesBlock = "",
-                    skillsBlock = "",
-                    toolsBlock = "",
-                    userTitle = store.getUserTitle(),
-                    preferredLanguage = store.getPreferredLanguage(),
-                    inLiveAudioSession = true,
-                ))
-                put("avatarName", if (customVrmFile.exists()) "Custom VRM" else "sample_avatar.vrm")
+                put("language", store.getPreferredLanguage())
+                put("quality", quality)
+                put("avatarName", if (customVrmFile.exists() && isValidVrmFile(customVrmFile)) "Custom VRM" else "sample_avatar.vrm")
                 put("wakeWordEnabled", store.getWakeWordEnabled())
                 put("foregroundService", store.getBackgroundServiceEnabled())
                 put("memories", mems)
@@ -593,7 +830,7 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
 
         @JavascriptInterface
         fun reconnectLive() {
-            runOnUiThread { connectLiveIfReady(startMic = isMicActive) }
+            runOnUiThread { connectLiveIfReady(startMic = true) }
         }
 
         @JavascriptInterface
@@ -656,14 +893,68 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
             runCatching {
                 val obj = JSONObject(jsonStr)
                 val key = obj.optString("apiKey", "").trim()
-                val model = obj.optString("model", "").trim()
-                if (key.isNotEmpty()) store.setPrimaryApiKey(key)
-                if (model.contains("live", ignoreCase = true) || model.contains("native-audio", ignoreCase = true)) {
-                    store.setLiveModel(model)
-                } else if (model.isNotEmpty()) {
-                    store.setModel(model)
-                }
+                val chatModel = obj.optString("model", "").trim()
+                val liveModel = obj.optString("liveModel", "").trim()
+                store.setPrimaryApiKey(key)
+                if (liveModel.isNotEmpty()) store.setLiveModel(liveModel)
+                if (chatModel.isNotEmpty()) store.setModel(chatModel)
             }
+        }
+
+        @JavascriptInterface
+        fun verifyPrimaryApiKey(key: String) {
+            val clean = key.trim()
+            if (clean.isEmpty()) return
+            store.setPrimaryApiKey(clean)
+            lifecycleScope.launch(Dispatchers.IO) {
+                val result = llmClient.verifyPrimaryKey(
+                    primaryKey = clean,
+                    chatModel = store.getModel(),
+                    ttsModel = store.getTtsModel(),
+                )
+                val out = JSONObject()
+                result.onSuccess { rep ->
+                    out.put("ok", true)
+                    out.put("summary", "${rep.listedModelsCount} models (${rep.latencyMs}ms)")
+                }.onFailure { err ->
+                    out.put("ok", false)
+                    out.put("error", SecretPatterns.redact(err.message ?: "Verification failed"))
+                }
+                evalJs("window.c2Native && window.c2Native.onApiVerified(${JSONObject.quote(out.toString())});")
+            }
+        }
+
+        @JavascriptInterface
+        fun saveVoiceSettings(jsonStr: String) {
+            runCatching {
+                val obj = JSONObject(jsonStr)
+                obj.optString("voice", "").trim().takeIf { it.isNotEmpty() }?.let { store.setLiveVoice(it) }
+                obj.optString("language", "").trim().takeIf { it.isNotEmpty() }?.let { store.setPreferredLanguage(it) }
+            }
+        }
+
+        @JavascriptInterface
+        fun addMemory(category: String, text: String) {
+            val clean = text.trim()
+            if (clean.isEmpty()) return
+            memoryRepo.upsertMemory(category.ifBlank { "General" }, "note_${System.currentTimeMillis() % 100000}", clean)
+        }
+
+        @JavascriptInterface
+        fun deleteMemory(id: String) {
+            memoryRepo.deleteMemory(id)
+        }
+
+        @JavascriptInterface
+        fun addTask(prompt: String) {
+            val clean = prompt.trim()
+            if (clean.isEmpty()) return
+            taskStore.createTask(clean)
+        }
+
+        @JavascriptInterface
+        fun deleteTask(id: String) {
+            taskStore.cancelTask(id)
         }
 
         @JavascriptInterface
@@ -672,13 +963,25 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
                 val obj = JSONObject(jsonStr)
                 store.setWakeWordEnabled(obj.optBoolean("wakeWordEnabled", false))
                 store.setBackgroundServiceEnabled(obj.optBoolean("foregroundService", false))
-                runOnUiThread { syncBackgroundServiceFromStore() }
+                runOnUiThread {
+                    syncBackgroundServiceFromStore()
+                    pushVoiceStateToUi()
+                }
             }
         }
 
         @JavascriptInterface
         fun pickCustomVrm() {
             runOnUiThread { vrmPickerLauncher.launch(arrayOf("*/*")) }
+        }
+
+        @JavascriptInterface
+        fun reloadDefaultAvatar() {
+            runOnUiThread {
+                if (customVrmFile.exists()) customVrmFile.delete()
+                if (pendingVrmFile.exists()) pendingVrmFile.delete()
+                evalJs("window.uaViewer && window.uaViewer.loadAvatar('./sample_avatar.vrm', 'sample_avatar.vrm');")
+            }
         }
 
         @JavascriptInterface
@@ -704,7 +1007,7 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         fun onAvatarError(msg: String) {
             runOnUiThread {
                 if (pendingVrmFile.exists()) pendingVrmFile.delete()
-                Toast.makeText(this@MainActivity, "Avatar error: $msg", Toast.LENGTH_LONG).show()
+                C2Logger.w(TAG, "Avatar error: $msg")
             }
         }
 
@@ -723,31 +1026,71 @@ class MainActivity : ComponentActivity(), RikoGeminiLiveClient.Listener {
         @JavascriptInterface
         fun onWebGlCapabilities(maxTexSize: Int, gpuRenderer: String) {
             C2Logger.d(TAG, "WebGL caps: maxTex=$maxTexSize gpu=$gpuRenderer")
+            runOnUiThread {
+                evalJs("window.c2Native && window.c2Native.onWebGlCapabilities($maxTexSize, ${JSONObject.quote(gpuRenderer)});")
+            }
+        }
+
+        @JavascriptInterface
+        fun getDiagnosticsJson(): String {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val mi = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(mi)
+            val diag = audioEngine.getDiagnostics()
+            return JSONObject().apply {
+                put("availRamMb", mi.availMem / (1024L * 1024L))
+                put("totalRamMb", mi.totalMem / (1024L * 1024L))
+                put("queueDepth", diag.queueDepth)
+                put("queueOverflows", diag.queueOverflows)
+                put("geminiLive", C2RuntimeStateManager.state.value.geminiLiveState.name)
+            }.toString()
         }
     }
 
     override fun onPause() {
+        isWebViewPaused = true
         super.onPause()
-        webView.onPause()
+        evalJs("window.uaViewer && window.uaViewer.setPaused && window.uaViewer.setPaused(true);")
+        if (::webView.isInitialized && !isWebViewDestroyed) {
+            webView.onPause()
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        webView.onResume()
+        isWebViewPaused = false
+        if (::webView.isInitialized && !isWebViewDestroyed) {
+            webView.onResume()
+            evalJs("window.uaViewer && window.uaViewer.setPaused && window.uaViewer.setPaused(false);")
+            pushVoiceStateToUi()
+        }
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
-            evalJs("window.uaViewer && window.uaViewer.applyQuality('LOW');")
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            C2Logger.w(TAG, "onTrimMemory(level=$level) -> notifying WebGL viewer")
+            evalJs("window.uaViewer && window.uaViewer.handleMemoryPressure && window.uaViewer.handleMemoryPressure($level);")
         }
     }
 
     override fun onDestroy() {
+        isWebViewDestroyed = true
         C2ForegroundService.onWakePhraseTriggered = null
+        C2ForegroundService.onToggleLiveMuteRequested = null
+        C2ForegroundService.onEndLiveRequested = null
+        liveClient.release()
         audioEngine.release()
-        liveClient.disconnect()
-        webView.destroy()
+        abandonAudioFocus()
+        if (::webView.isInitialized) {
+            runCatching {
+                webView.evaluateJavascript("window.uaViewer && window.uaViewer.dispose && window.uaViewer.dispose();", null)
+                webView.stopLoading()
+                webView.removeJavascriptInterface("AndroidBridge")
+                rootContainer.removeView(webView)
+                webView.destroy()
+            }
+        }
         super.onDestroy()
     }
 
